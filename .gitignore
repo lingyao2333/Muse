@@ -1,0 +1,55 @@
+# ===== 密钥 / 隐私(AGENTS.md 安全规约:一律不入库) =====
+.env
+.env.*
+*.key
+*.pem
+*.p12
+*.keystore
+*.jks
+*.mobileprovision
+secrets/
+
+# ===== 模型权重(只走官方源,禁止入库) =====
+models/
+*.gguf
+*.ggml
+*.onnx
+*.tflite
+*.safetensors
+
+# ===== Android =====
+android/.gradle/
+android/build/
+android/*/build/
+android/local.properties
+android/.idea/
+*.apk
+*.aab
+
+# ===== iOS =====
+ios/Pods/
+ios/DerivedData/
+ios/**/xcuserdata/
+ios/*.xcuserstate
+ios/.xcconfig.local
+
+# ===== HarmonyOS =====
+harmonyos/build/
+harmonyos/.preview/
+harmonyos/oh_modules/
+harmonyos/.hvigor/
+harmonyos/local.properties
+
+# ===== Desktop(待定栈,先占位) =====
+desktop/node_modules/
+desktop/target/
+desktop/dist/
+
+# ===== OS / IDE 通用 =====
+.DS_Store
+Thumbs.db
+desktop.ini
+.idea/
+.vscode/
+*.swp
+*.log
