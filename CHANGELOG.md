@@ -6,6 +6,39 @@
 
 ## [Unreleased]
 
+### 📚 H 项 — Muse ↔ 鸿元 C-ABI 双向联调 SOP v2.0 重写 (2026-09-15)
+
+**目标**:`docs/Muse-鸿元-双向联调-CABI-SOP.md` v1.0(2026-08,Sprint 1 时代,黄金契约 41 export + 11 GAP 待实装 + Muse 4 条硬编码规则)→ v2.0(对齐 v45.27 黄金契约面 70 export + 11 GAP 全部 C-ABI 化 + Sprint 25 G 项 handoff-tax Muse 端切换完成)。
+
+**核心改动**(本 SOP 是文档,无代码改动):
+
+| § | 主题 | v1.0 (Sprint 1) | v2.0 (Sprint 25) |
+|---|---|---|---|
+| §1 链路总览 | JNA 绑定接口 | 4 个 interface + 11 GAP | 4 interface + 70 export (GAP 全实装) |
+| §2 黄金契约面 | C-ABI export 列表 | 41 export (Sprint 1 PR-B) | **70 export**(Sprint 1-21 累计;Sprint 22-24 零增量) |
+| §3 4 个 binding 接口契约 | DualModel/Hybrid/Memory/AntiPoison | DualModelClient 含 GAP-5 TODO | DualModelClient Sprint 25 G 项 thin forward 完成 |
+| §4 双向联调时序契约 | T0-T6 鸿元 / Muse 协作 | T0-T6 | **T0-T7**(T7 新增 Sprint 25 G 项 handoff-tax 切换) |
+| §5 反投毒 + Circuit Breaker | (无) | 反投毒 8 patterns 默认 | + Circuit Breaker × Retry(v45.25)+ Retry-After(v45.23) |
+| §6 联调脚本 | `sdkshared/smoke/` | desktop JVM 冒烟 | desktop JVM 冒烟 + 三道防线(黄金面 + uint64 opaque + bindings/c 头文件) |
+| §7 边界与责任划分 | (无) | 27 项业务归属矩阵链接 | 10 行责任对照表(鸿元 ✅/❌ × Muse ✅/❌) |
+| 附录 A | 版本对齐 | v45.3 ↔ Muse 0.x | v45.0 → v45.27 全史 + Sprint 25 G 项映射 |
+| 附录 B | 变更日志 | v1.0 | + v2.0 |
+
+**关键决策**(从 v1 → v2 反映 v3 redesign Sprint 1-25 全部完成):
+1. **Muse 端不再做决策算法**:Muse InferenceRouter 4 条硬编码规则 → 鸿元 v45.23+ `HongyuanSDK_DualModelDecide` C-ABI 48 决策组合(Sprint 25 G 项完成)
+2. **反投毒分基座 + 业务层两层**:`core/memory/guard.go` 8 patterns 默认 + Muse Room SQLCipher 二次校验
+3. **Circuit Breaker 配置走 JSON**:`HongyuanSDK_DualModelConfigure` 输入 `{circuit_breaker, retry}` 嵌套对象,负值拒绝 + 0 走 default
+4. **5 语言 bindings 鸿元侧负责**:`bindings/c/hongyuan_callback.h` 同步声明 + 5 语言 (C# / Python / Rust / TS / Kotlin) wrapper 同步;Muse 端只集成 Kotlin
+5. **CD/CD 全手动**:鸿元 v45.x.y ↔ Muse 0.x.y,Major+Minor 强对齐,Patch 兼容
+
+**关联**:
+- 鸿元 `docs/grand-redesign-v3.md §11.13 GAP-12/13/14 C-ABI 化 + §11.22 CB × Retry + §11.24 Anthropic Stream tool_use + §12.3 v46+ 短期目标(本 SOP 是 §12.3 第 1 项完成)
+- Muse `ARCHITECTURE_BOUNDARIES.md` 27 项业务归属矩阵
+- Muse `Hongyuan-CABI-gaps.md` v1.1 — 11 GAP 状态(已 100% C-ABI 化)
+- Muse `grand-redesign-sprint-25-complete.md` — Sprint 25 G 项(本 SOP 是其文档收口)
+
+---
+
 ### 🛠 F 项 — Hilt 静态 String baseUrl 改造 (2026-09-10)
 
 **目标**:M4.5-A e2e 留下的"URL 注入顺序"隐患消除。`SyncConfig` mutable singleton 替换为 Hilt `@Named` 注入,与 `LoginService` 一致。
