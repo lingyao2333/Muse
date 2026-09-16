@@ -23,7 +23,9 @@ android {
     compileSdk = 35
 
     defaultConfig {
-        minSdk = 26
+        // Sprint 27 修订:提升到 33 以支持 ed25519(java.security.spec.EdEC*)
+        // Android 13+ (2022 发布),2026 年项目合理基线
+        minSdk = 33
     }
 
     compileOptions {
