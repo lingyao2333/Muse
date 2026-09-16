@@ -1,0 +1,141 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://grandsource.cn/schemas/plugin-manifest.v1.json",
+  "title": "PluginManifest",
+  "description": "Muse Plugin SDK Manifest (v1) — Sprint 27.1\n对齐 Go 侧 sdkshared/plugin_contract.go + Kotlin 侧 com.muse.plugin.PluginManifest",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "name",
+    "version",
+    "min_host_version",
+    "git_commit",
+    "build_time",
+    "artifact",
+    "capabilities"
+  ],
+  "properties": {
+    "name": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]{2,32}$",
+      "description": "Plugin stable identifier (cross-version不变)"
+    },
+    "version": {
+      "type": "string",
+      "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+(-[a-zA-Z0-9.-]+)?$",
+      "description": "semver MAJOR.MINOR.PATCH"
+    },
+    "min_host_version": {
+      "type": "string",
+      "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+(-[a-zA-Z0-9.-]+)?$",
+      "description": "Muse 最低兼容版本"
+    },
+    "max_host_version": {
+      "type": "string",
+      "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+(-[a-zA-Z0-9.-]+)?$",
+      "description": "Muse 最高兼容版本(可选,空=无限)"
+    },
+    "git_commit": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{7,40}$",
+      "description": "构建 commit(可追溯)"
+    },
+    "build_time": {
+      "type": "string",
+      "format": "date-time",
+      "description": "ISO 8601"
+    },
+    "artifact": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "filename",
+        "sha256",
+        "ed25519_sig",
+        "ed25519_pubkey",
+        "size_bytes",
+        "platform"
+      ],
+      "properties": {
+        "filename": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256,
+          "description": "文件名(相对于 archive root)"
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$",
+          "description": "SHA-256 hex(64 chars, lowercase)"
+        },
+        "ed25519_sig": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{128}$",
+          "description": "ed25519 签名 hex(128 chars,签名目标是 sha256 的 raw 32 bytes)"
+        },
+        "ed25519_pubkey": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$",
+          "description": "ed25519 公钥 hex(64 chars)"
+        },
+        "size_bytes": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1073741824,
+          "description": "文件大小(<=1GB)"
+        },
+        "platform": {
+          "type": "string",
+          "enum": [
+            "android-arm64",
+            "android-x86_64",
+            "ios-arm64",
+            "darwin-universal",
+            "linux-amd64",
+            "windows-amd64",
+            "harmonyos-arm64"
+          ],
+          "description": "平台标识(对齐 sdkshared.Platform)"
+        }
+      }
+    },
+    "capabilities": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "string",
+        "enum": [
+          "infer",
+          "infer_stream",
+          "memory_store",
+          "memory_retrieve",
+          "memory_evolve",
+          "decide",
+          "kappa_compute",
+          "rsil1_iterate",
+          "cancel"
+        ]
+      },
+      "description": "该版本声明的能力列表"
+    }
+  },
+  "examples": [
+    {
+      "name": "grandsource-inference",
+      "version": "45.30.0",
+      "min_host_version": "1.0.0",
+      "max_host_version": "2.0.0",
+      "git_commit": "abc1234",
+      "build_time": "2026-09-15T10:00:00Z",
+      "artifact": {
+        "filename": "libgrandsource.so",
+        "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+        "ed25519_sig": "0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+        "ed25519_pubkey": "0000000000000000000000000000000000000000000000000000000000000000",
+        "size_bytes": 12345678,
+        "platform": "android-arm64"
+      },
+      "capabilities": ["infer", "memory", "decide", "rsil1"]
+    }
+  ]
+}

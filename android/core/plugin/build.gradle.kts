@@ -1,0 +1,53 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (c) 2026 Muse (灵犀) Project
+//
+// core/plugin — Plugin SPI 契约层(Muse ↔ 鸿元 SDK)
+//
+// Sprint 27.1:把 Muse 与鸿元基座按 Plugin SPI 模式打通
+// - MusePlugin 顶层接口
+// - 9 个 Capability 子接口
+// - HostAPI 反向调用接口
+// - 与 GrandSource sdkshared/plugin_contract.go 一一对应
+//
+// 不依赖任何 JNA / .so — 纯 Kotlin 契约层
+// Loader 实装在 Sprint 27.3+ 各平台
+
+plugins {
+    alias(libs.plugins.android.library)
+    alias(libs.plugins.kotlin.android)
+    alias(libs.plugins.kotlin.serialization)  // PluginManifest JSON 序列化
+}
+
+android {
+    namespace = "com.muse.plugin"
+    compileSdk = 35
+
+    defaultConfig {
+        minSdk = 26
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    kotlinOptions {
+        jvmTarget = "17"
+    }
+
+    testOptions {
+        unitTests {
+            // 让 android.util.Log 等 Android framework 调用在 JVM 单元测试中返回默认值
+            // 而不是抛 "Method ... not mocked"
+            isReturnDefaultValues = true
+        }
+    }
+}
+
+dependencies {
+    implementation(libs.kotlinx.serialization.json)
+    implementation(libs.kotlinx.coroutines.android)
+
+    testImplementation(libs.junit)
+    testImplementation(libs.kotlinx.coroutines.test)
+}
