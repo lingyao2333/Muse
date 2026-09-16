@@ -93,6 +93,8 @@ class PluginManager(private val loader: com.muse.plugin.loader.PluginLoader) {
         //   KappaCapability → "kappa_compute"
         //   RSIv1Capability → "rsil1_iterate"
         //   InferenceStreamCapability → "infer_stream"
+        //   LoRATrainingCapability → "lora_train"  (Sprint 27.11)
+        //   LoRAApplyCapability → "lora_apply"     (Sprint 27.11)
         val key = when (cls.simpleName) {
             "InferenceCapability" -> "infer"
             "InferenceStreamCapability" -> "infer_stream"
@@ -100,6 +102,8 @@ class PluginManager(private val loader: com.muse.plugin.loader.PluginLoader) {
             "DecideCapability" -> "decide"
             "KappaCapability" -> "kappa_compute"
             "RSIv1Capability" -> "rsil1_iterate"
+            "LoRATrainingCapability" -> "lora_train"
+            "LoRAApplyCapability" -> "lora_apply"
             else -> cls.simpleName
         }
         return capabilities[key] as? T
@@ -137,6 +141,8 @@ class PluginManager(private val loader: com.muse.plugin.loader.PluginLoader) {
             "decide" -> DecideCapability::class.java
             "kappa_compute" -> KappaCapability::class.java
             "rsil1_iterate" -> RSIv1Capability::class.java
+            "lora_train" -> LoRATrainingCapability::class.java
+            "lora_apply" -> LoRAApplyCapability::class.java
             else -> null
         }
         return cls?.let { plugin.capability(it) }

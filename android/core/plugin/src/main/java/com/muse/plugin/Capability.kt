@@ -91,3 +91,36 @@ interface RSIv1Capability : Capability {
 interface CancelCapability : Capability {
     suspend fun cancel(id: String): Boolean
 }
+
+/**
+ * LoRATrainingCapability LoRA 端侧训练能力(Sprint 27.11)
+ *
+ * 不训练完整模型,只训练 LoRA adapter(数据级)
+ * LoRA 是适配知识,不是 IQ
+ *
+ * 对应 Manifest capability: "lora_train"
+ */
+interface LoRATrainingCapability : Capability {
+    override val name: String get() = "lora_train"
+    override val version: String get() = "1.0"
+
+    suspend fun trainLoRA(req: LoRATrainRequest): LoRATrainResult
+}
+
+/**
+ * LoRAApplyCapability LoRA 应用能力(Sprint 27.11)
+ *
+ * 应用 LoRA adapter 到当前 base model
+ * LoRA 是"叠加"在 base model 上的知识,不影响 base model
+ *
+ * 对应 Manifest capability: "lora_apply"
+ */
+interface LoRAApplyCapability : Capability {
+    override val name: String get() = "lora_apply"
+    override val version: String get() = "1.0"
+
+    suspend fun applyLoRA(loraFile: String)
+    fun listAdapters(): List<LoRAInfo>
+    suspend fun selectAdapter(name: String)
+    fun currentAdapter(): LoRAInfo?
+}

@@ -169,3 +169,51 @@ data class RSIResult(
     val durationMs: Long = 0,
     val shouldPromote: Boolean = false
 )
+
+// ============================================================================
+// LoRA(Sprint 27.11)
+// ============================================================================
+
+@Serializable
+data class LoRAHyperParams(
+    val learningRate: Double = 0.001,
+    val batchSize: Int = 4,
+    val epochs: Int = 3,
+    val rank: Int = 8,
+    val alpha: Double = 16.0
+)
+
+@Serializable
+data class LoRATrainRequest(
+    val baseModelId: String,
+    val currentLoraFile: String? = null,
+    val feedback: FeedbackBatch,
+    val outputDir: String,
+    val hyperParams: LoRAHyperParams = LoRAHyperParams()
+)
+
+@Serializable
+data class LoRATrainResult(
+    val loraFile: String,
+    val baseModelId: String,
+    val trainingLoss: Double = 0.0,
+    val trainingDurationMs: Long = 0,
+    val metricsAfter: Map<String, Double> = emptyMap()
+)
+
+@Serializable
+data class LoRAInfo(
+    val name: String,
+    val file: String,
+    val sizeBytes: Long = 0,
+    val createdAt: Long = 0,
+    val source: String = "local_train",  // "local_train" / "user_import" / "cloud_pushed"
+    val baseModelId: String = "",
+    val kappa: Double = 0.0
+) {
+    companion object {
+        const val SOURCE_LOCAL_TRAIN = "local_train"
+        const val SOURCE_USER_IMPORT = "user_import"
+        const val SOURCE_CLOUD_PUSHED = "cloud_pushed"
+    }
+}
