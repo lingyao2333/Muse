@@ -1,0 +1,169 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (c) 2026 Muse (灵犀) Project
+//
+// SettingsViewModel — 设置屏 ViewModel(Phase D + M3.5 实装)
+//
+// 当前实装:
+//   - 基座 SDK version(从 HongyuanSDK.version() 调取)
+//   - 当前激活 persona 名
+//   - 当前 persona 记忆数
+//   - 所有人格列表(只读)
+//   - M3.5:生物认证开关(Switch)+ BiometricGate.prompt + DatabaseKeyProvider.setMode()
+//
+// 未来扩展(M4+): muse-cloud 同步开关 / Keystore passphrase 重置 / 模型权重下载
+
+package com.muse.feature.settings
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.muse.feature.settings.rsi.RSISchedulerService
+import com.muse.memory.crypto.BiometricGate
+import com.muse.memory.crypto.DatabaseKeyProvider
+import com.muse.memory.crypto.PassphraseKeyWrapper
+import com.muse.memory.repo.MemoryRepository
+import com.muse.memory.repo.PersonaRepository
+import com.muse.persona.PersonaEngine
+import com.muse.persona.PersonaState
+import com.muse.protocol.Persona
+import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import javax.inject.Inject
+
+@HiltViewModel
+class SettingsViewModel @Inject constructor(
+    private val personaEngine: PersonaEngine,
+    private val personaRepository: PersonaRepository,
+    private val memoryRepository: MemoryRepository,
+    private val keyProvider: DatabaseKeyProvider,
+    private val biometricGate: BiometricGate,
+    private val rsiScheduler: RSISchedulerService,
+) : ViewModel() {
+
+    val personaState: StateFlow<PersonaState> = personaEngine.observe()
+
+    val activePersona: StateFlow<Persona?> = personaState
+        .map { (it as? PersonaState.Active)?.persona }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    val personas: StateFlow<List<Persona>> = personaRepository.observeAll()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    /**
+     * 当前激活 persona 的记忆数
+     * null = 引擎未初始化或无激活 persona
+     */
+    val memoryCount: StateFlow<Int?> = activePersona
+        .map { p ->
+            if (p == null) null
+            else withContext(Dispatchers.IO) { memoryRepository.count(p.id) }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    private val _sdkVersion = MutableStateFlow<String?>(null)
+    val sdkVersion: StateFlow<String?> = _sdkVersion.asStateFlow()
+
+    // M3.5: 加密状态
+    val cryptoMode: StateFlow<PassphraseKeyWrapper.Mode> = keyProvider.mode
+    val biometricCapability: BiometricGate.Capability = biometricGate.canAuthenticate()
+    /** M3.5: 暴露给 UI 直接调 prompt()(Composable 内没有 ViewModel scope 来 await) */
+    val biometricGateProvider: BiometricGate = biometricGate
+
+    /** UI 一次性事件(bio 提示成功 / 失败 / 设备不支持等) */
+    private val _events = MutableSharedFlow<Event>(extraBufferCapacity = 4)
+    val events: SharedFlow<Event> = _events.asSharedFlow()
+
+    /** Sprint 27 P0-1:触发鸿元 Scheduler RSI cycle (UI 按"立即 RSI"按钮) */
+    private val _rsiState = MutableStateFlow<RsiState>(RsiState.Idle)
+    val rsiState: StateFlow<RsiState> = _rsiState.asStateFlow()
+
+    fun triggerRsiOnDemand() {
+        if (_rsiState.value is RsiState.Running) return  // 防双击
+        _rsiState.value = RsiState.Running
+        viewModelScope.launch {
+            val result = rsiScheduler.triggerOnDemand()
+            _rsiState.value = if (result.ok) {
+                RsiState.Success(result.reason, result.rawEnvelope)
+            } else {
+                RsiState.Failed(result.reason)
+            }
+            _events.tryEmit(Event.RsiTriggered(result.ok, result.reason))
+        }
+    }
+
+    fun resetRsiState() {
+        _rsiState.value = RsiState.Idle
+    }
+
+    /** Sprint 27 P0-1 RSI 触发状态机 */
+    sealed interface RsiState {
+        object Idle : RsiState
+        object Running : RsiState
+        data class Success(val status: String, val envelope: String?) : RsiState
+        data class Failed(val reason: String) : RsiState
+    }
+
+    sealed interface Event {
+        object BioEnabled : Event
+        object BioDisabled : Event
+        object BioNotVerified : Event
+        data class BioUnavailable(val capability: BiometricGate.Capability) : Event
+        data class SetModeFailed(val message: String) : Event
+        data class RsiTriggered(val ok: Boolean, val status: String) : Event
+    }
+
+    init {
+        viewModelScope.launch {
+            personaEngine.ensureInitialized()
+            runCatching {
+                _sdkVersion.value = withContext(Dispatchers.IO) {
+                    com.hongyuan.sdk.HongyuanSDK("hongyuan-sdk").version()
+                }
+            }
+        }
+    }
+
+    /**
+     * M3.5: 切换生物认证开关
+     *
+     * UI 层在调用此方法前需要先拿到 FragmentActivity 并调 BiometricGate.prompt() →
+     * 拿到 success 后再调此方法(避免 BIO mode 切换时 cipher.init 抛 UserNotAuthenticated)。
+     *
+     * @param bioEnabled true = 切换到 BIO(strict); false = 切回 NOBIO
+     * @param bioVerified BiometricGate.prompt() 的结果(true = 用户已通过 bio 验证)
+     */
+    fun setBiometricEnabled(bioEnabled: Boolean, bioVerified: Boolean) {
+        viewModelScope.launch {
+            val targetMode =
+                if (bioEnabled) PassphraseKeyWrapper.Mode.BIO else PassphraseKeyWrapper.Mode.NOBIO
+
+            if (bioEnabled && !bioVerified) {
+                _events.tryEmit(Event.BioNotVerified)
+                return@launch
+            }
+            if (bioEnabled && biometricCapability != BiometricGate.Capability.AVAILABLE) {
+                _events.tryEmit(Event.BioUnavailable(biometricCapability))
+                return@launch
+            }
+
+            runCatching {
+                keyProvider.setMode(targetMode)
+                _events.tryEmit(
+                    if (bioEnabled) Event.BioEnabled else Event.BioDisabled,
+                )
+            }.onFailure { e ->
+                _events.tryEmit(Event.SetModeFailed(e.message ?: "unknown"))
+            }
+        }
+    }
+}

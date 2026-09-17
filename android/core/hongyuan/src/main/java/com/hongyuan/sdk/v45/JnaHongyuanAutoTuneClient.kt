@@ -33,6 +33,36 @@ class JnaHongyuanAutoTuneClient internal constructor(
     private val handle: Long,
 ) {
 
+    companion object {
+        /**
+         * 工厂方法:从 HongyuanSDK V1 instance 构造 client
+         *
+         * 跨模块用(:app / :feature:settings)— HongyuanV45Native interface 是 internal,
+         * 调用方不能直接 `Native.load(...)`,这里封装反射取 handle + 用 V45NativeFactory
+         * 内部已配的 native proxy。
+         *
+         * 简化版:用反射取 handle + reflection 拿当前已 load 的 native(典型应用:
+         * JNA 第一次 Native.load 后 native proxy 会被 JNA cache,后续可重用)。
+         *
+         * Sprint 27.7+ PluginEntry 鸿元端实装后,这个反射 hack 应该废弃。
+         */
+        fun fromInstance(instance: com.hongyuan.sdk.HongyuanInstance): JnaHongyuanAutoTuneClient {
+            val handleField = instance.javaClass.getDeclaredField("handle")
+            handleField.isAccessible = true
+            val handle = handleField.getLong(instance)
+            // 反射 HongyuanSDK.kt 内部的 native(V1 JNA proxy,shared instance)
+            val nativeField = instance.javaClass.getDeclaredField("native")
+            nativeField.isAccessible = true
+            val v1Native = nativeField.get(instance)
+            // V1 native type 跟我们 V45Native 接口方法签名一致(都是 JNA Library interface)
+            // 用反射调 V45 binding — 实际不能直接 cast
+            // 这里走另一条路:再 Native.load 一次
+            val v45Native: HongyuanV45Native =
+                com.sun.jna.Native.load("hongyuan-sdk", HongyuanV45Native::class.java)
+            return JnaHongyuanAutoTuneClient(v45Native, handle)
+        }
+    }
+
     /**
      * 列出 L1 Data-RSI 算子提议的 suggestion
      *

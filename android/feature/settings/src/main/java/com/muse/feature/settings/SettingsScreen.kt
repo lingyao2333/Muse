@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
@@ -60,17 +61,21 @@ fun SettingsScreen(
     val memoryCount by viewModel.memoryCount.collectAsState()
     val personas by viewModel.personas.collectAsState()
     val cryptoMode by viewModel.cryptoMode.collectAsState()
+    val rsiState by viewModel.rsiState.collectAsState()
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
 
     LaunchedEffect(Unit) {
         viewModel.events.collect { event ->
             val msg = when (event) {
-                is SettingsViewModel.CryptoEvent.BioEnabled -> "✓ 生物认证已启用"
-                is SettingsViewModel.CryptoEvent.BioDisabled -> "✓ 生物认证已关闭"
-                is SettingsViewModel.CryptoEvent.BioNotVerified -> "⚠ 生物认证失败,请重试"
-                is SettingsViewModel.CryptoEvent.BioUnavailable -> "⚠ 设备不支持生物认证: ${event.capability.name}"
-                is SettingsViewModel.CryptoEvent.SetModeFailed -> "✗ 切换失败: ${event.message}"
+                is SettingsViewModel.Event.BioEnabled -> "✓ 生物认证已启用"
+                is SettingsViewModel.Event.BioDisabled -> "✓ 生物认证已关闭"
+                is SettingsViewModel.Event.BioNotVerified -> "⚠ 生物认证失败,请重试"
+                is SettingsViewModel.Event.BioUnavailable -> "⚠ 设备不支持生物认证: ${event.capability.name}"
+                is SettingsViewModel.Event.SetModeFailed -> "✗ 切换失败: ${event.message}"
+                is SettingsViewModel.Event.RsiTriggered ->
+                    if (event.ok) "✓ 鸿元 RSI 已触发 (${event.status})"
+                    else "✗ 鸿元 RSI 失败: ${event.status}"
             }
             Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
         }
@@ -125,7 +130,11 @@ fun SettingsScreen(
                         label = "自反思与自动调节",
                         value = "管理",
                         valueColor = MaterialTheme.colorScheme.primary,
-                        onClick = onNavigateToSelfReflection,
+                        trailing = {
+                            androidx.compose.material3.TextButton(onClick = onNavigateToSelfReflection) {
+                                Text("打开")
+                            }
+                        },
                     )
                 }
             }
@@ -142,7 +151,11 @@ fun SettingsScreen(
                         value = "管理 (默认关闭)",
                         valueColor = MaterialTheme.colorScheme.outline,
                         showDivider = true,
-                        onClick = onNavigateToCloudSync,
+                        trailing = {
+                            androidx.compose.material3.TextButton(onClick = onNavigateToCloudSync) {
+                                Text("打开")
+                            }
+                        },
                     )
                     MuseSettingRow(
                         label = "加密模式",
@@ -214,6 +227,39 @@ fun SettingsScreen(
                     MuseDestructiveButton(
                         text = "退出当前账户",
                         onClick = onNavigateToLogin,
+                    )
+                    Spacer(Modifier.height(4.dp))
+                }
+            }
+
+            // ============ Sprint 27 P0-1:鸿元 RSI 触发入口(任务 6.2)============
+            item {
+                MuseSettingCard(
+                    title = "鸿元 RSI 调度",
+                    titleColor = MaterialTheme.colorScheme.primary,
+                ) {
+                    MuseSettingRow(
+                        label = "立即触发 RSI",
+                        value = when (val s = rsiState) {
+                            is SettingsViewModel.RsiState.Idle -> "就绪"
+                            is SettingsViewModel.RsiState.Running -> "执行中..."
+                            is SettingsViewModel.RsiState.Success -> "✓ ${s.status}"
+                            is SettingsViewModel.RsiState.Failed -> "✗ ${s.reason}"
+                        },
+                        valueColor = when (rsiState) {
+                            is SettingsViewModel.RsiState.Success -> MaterialTheme.colorScheme.primary
+                            is SettingsViewModel.RsiState.Failed -> MaterialTheme.colorScheme.error
+                            else -> MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        showDivider = false,
+                        trailing = {
+                            Button(
+                                onClick = { viewModel.triggerRsiOnDemand() },
+                                enabled = rsiState !is SettingsViewModel.RsiState.Running,
+                            ) {
+                                Text("立即 RSI")
+                            }
+                        },
                     )
                     Spacer(Modifier.height(4.dp))
                 }
