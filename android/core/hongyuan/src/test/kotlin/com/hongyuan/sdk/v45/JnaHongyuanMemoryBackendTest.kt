@@ -367,6 +367,51 @@ internal class MockMemoryNative(
     // ============ Sprint 27 Plugin SPI 占位 ============
     override fun HongyuanSDK_GetPluginEntry(handle: Long): Pointer? = null
 
+    // ============ Sprint 22 v45.13 memory_links.go 4 个 ============
+    override fun HongyuanSDK_MemoryAddLink(handle: Long, linkJSON: String): Pointer? = null
+    override fun HongyuanSDK_MemoryGetLinks(handle: Long, entryID: String): Pointer? = null
+    override fun HongyuanSDK_MemoryGetReverseLinks(handle: Long, entryID: String): Pointer? = null
+    override fun HongyuanSDK_MemoryRemoveLink(handle: Long, sourceID: String, targetID: String, linkType: String): Pointer? = null
+
+    // ============ Sprint 22 v45.13 memory_decay.go 4 个 ============
+    override fun HongyuanSDK_DecayConfigure(handle: Long, configJSON: String): Pointer? = null
+    override fun HongyuanSDK_DecayApply(handle: Long): Pointer? = null
+    override fun HongyuanSDK_DecaySweep(handle: Long, sweepJSON: String): Pointer? = null
+    override fun HongyuanSDK_DecayStats(handle: Long): Pointer? = null
+
+    // ============ Sprint 22 v45.15 quota.go 2 个 ============
+    override fun HongyuanSDK_QuotaGet(tenantID: String): Pointer? = null
+    override fun HongyuanSDK_QuotaCharge(tenantID: String): Int = 0
+
+    // ============ Sprint 22 v45.15 tenant.go 6 个 ============
+    override fun HongyuanSDK_TenantProvision(tenantID: String, planJSON: String): Int = 0
+    override fun HongyuanSDK_TenantSuspend(tenantID: String): Int = 0
+    override fun HongyuanSDK_TenantResume(tenantID: String): Int = 0
+    override fun HongyuanSDK_TenantDelete(tenantID: String): Int = 0
+    override fun HongyuanSDK_TenantGet(tenantID: String): Pointer? = null
+    override fun HongyuanSDK_TenantList(): Pointer? = null
+
+    // ============ Sprint 22 v45.15 audit.go 1 个 ============
+    override fun HongyuanSDK_AuditQuery(tenantID: String, actor: String, sinceISO: String, untilISO: String, limit: Int): Pointer? = null
+
+    // ============ Sprint 21 v45.24 GAP-13 cognitive_orchestrator.go 剩 2 个 ============
+    override fun HongyuanSDK_CognitiveOrchestratorChargeTask(handle: Long, requestJSON: String): Pointer? = null
+    override fun HongyuanSDK_CognitiveOrchestratorState(handle: Long): Pointer? = null
+
+    // ============ Sprint 23 v45.16 agent_run_with_tools.go 1 个 ============
+    override fun HongyuanSDK_AgentRunWithTools(handle: Long, requestJSON: String): Pointer? = null
+
+    // ============ Sprint 23 v45.16 memory_multimodal.go 2 个 ============
+    override fun HongyuanSDK_MemoryStoreMultimodal(handle: Long, multimodalJSON: String): Pointer? = null
+    override fun HongyuanSDK_MemoryGetMultimodal(handle: Long, entryID: String): Pointer? = null
+
+    // ============ Sprint 24 v45.17 memory_edit.go 2 个 ============
+    override fun HongyuanSDK_MemoryDelete(key: String): Int = 0
+    override fun HongyuanSDK_MemoryEdit(key: String, value: String, provenanceJSON: String): Int = 0
+
+    // ============ Sprint 25 v45.18 memory_predicate.go 1 个 ============
+    override fun HongyuanSDK_PredicateEvaluate(handle: Long, predicatesJSON: String, ruleJSON: String): Pointer? = null
+
     override fun HongyuanSDK_CStringIsOwned(p: Pointer): Int = 0
 
     override fun HongyuanSDK_FreeCString(p: Pointer) {

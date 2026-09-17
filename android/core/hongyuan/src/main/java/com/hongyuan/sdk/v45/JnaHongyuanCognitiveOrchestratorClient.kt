@@ -44,6 +44,23 @@ class JnaHongyuanCognitiveOrchestratorClient internal constructor(
     fun decideBatch(requestJSON: String): String? =
         readOwnedCString(native.HongyuanSDK_CognitiveOrchestratorDecideBatch(handle, requestJSON))
 
+    /**
+     * 给一个 task 扣 PFC charge(单 JSON 参)
+     *
+     * @param requestJSON `{task_id, complexity, fatigue}`
+     * @return JSON string `{ok: bool, task_id, charged_amount, pfc_balance, reason}`
+     */
+    fun chargeTask(requestJSON: String): String? =
+        readOwnedCString(native.HongyuanSDK_CognitiveOrchestratorChargeTask(handle, requestJSON))
+
+    /**
+     * 取当前 PFC + mood + fatigue 全状态(无参)
+     *
+     * @return JSON string `{pfc_balance, mood_valence, mood_intensity, fatigue, recent_decisions[]}`
+     */
+    fun state(): String? =
+        readOwnedCString(native.HongyuanSDK_CognitiveOrchestratorState(handle))
+
     private fun readOwnedCString(p: Pointer?): String? {
         if (p == null) return null
         val s = p.getString(0, "UTF-8")

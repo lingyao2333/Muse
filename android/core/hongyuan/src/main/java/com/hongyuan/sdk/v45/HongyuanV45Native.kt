@@ -187,6 +187,133 @@ internal interface HongyuanV45Native : Library {
         handle: Long,
     ): Pointer?
 
+    // ============ Sprint 22 v45.13 (memory_links.go) ============
+
+    // 单 JSON 参:{source_id, target_id, link_type, weight, metadata}
+    // 返回 owned JSON cstring:{link_id, created_at_ms} 或 "error: ..."
+    fun HongyuanSDK_MemoryAddLink(handle: Long, linkJSON: String): Pointer?
+
+    // entryID string,无 JSON 包装(简单查)
+    // 返回 owned JSON cstring:[{link_id, source_id, target_id, link_type, weight, ...}]
+    fun HongyuanSDK_MemoryGetLinks(handle: Long, entryID: String): Pointer?
+
+    // 反向链接查询
+    fun HongyuanSDK_MemoryGetReverseLinks(handle: Long, entryID: String): Pointer?
+
+    // 4 个 string 参数(罕见情况:JNA 跨语言 string 数组太重,直接传 4 个 char*)
+    // 返回 owned JSON cstring:{ok: bool, removed_count}
+    fun HongyuanSDK_MemoryRemoveLink(
+        handle: Long,
+        sourceID: String,
+        targetID: String,
+        linkType: String,
+    ): Pointer?
+
+    // ============ Sprint 22 v45.13 (memory_decay.go) ============
+
+    // DecayConfigure:单 JSON 参 {policy, half_life_days, importance_floor, sweep_interval_sec}
+    // 返回 owned JSON cstring:{applied: {...}}
+    fun HongyuanSDK_DecayConfigure(handle: Long, configJSON: String): Pointer?
+
+    // DecayApply:无 JSON 入参,对当前 handle 所有 entry 跑一次衰减
+    // 返回 owned JSON cstring:{decayed_count, swept_count, metrics}
+    fun HongyuanSDK_DecayApply(handle: Long): Pointer?
+
+    // DecaySweep:单 JSON 参 {max_age_days, namespace_filter}
+    // 返回 owned JSON cstring:{swept_count, swept_entry_ids[]}
+    fun HongyuanSDK_DecaySweep(handle: Long, sweepJSON: String): Pointer?
+
+    // DecayStats:无参,取当前衰减统计
+    // 返回 owned JSON cstring:{total_decayed, last_apply_ms, policy}
+    fun HongyuanSDK_DecayStats(handle: Long): Pointer?
+
+    // ============ Sprint 22 v45.15 (quota.go) ============
+    // 注:QuotaGet/QuotaCharge 不需要 handle(用 global tenant registry)
+
+    // 单 string 入参 tenantID,返回 owned JSON cstring quota snapshot
+    fun HongyuanSDK_QuotaGet(tenantID: String): Pointer?
+
+    // 单 string 入参 tenantID,返回 int 错误码(0=ok, 1=exceeded, 2=suspended, -1=internal)
+    // (注:JNA 调用返 int,但 Muse wrapper 改成返 Pair<Bool, Int> 表达语义)
+    fun HongyuanSDK_QuotaCharge(tenantID: String): Int
+
+    // ============ Sprint 22 v45.15 (tenant.go) ============
+
+    // Provision:2 个 string 入参(tenantID, planJSON)
+    // 返回 int 错误码(0=ok, 1=already_exists, -1=internal)
+    fun HongyuanSDK_TenantProvision(tenantID: String, planJSON: String): Int
+
+    // 单 string tenantID,返回 int(0=ok, 1=not_found, 2=already_suspended, -1=internal)
+    fun HongyuanSDK_TenantSuspend(tenantID: String): Int
+
+    // 单 string tenantID,返回 int(0=ok, 1=not_found, 2=already_active, -1=internal)
+    fun HongyuanSDK_TenantResume(tenantID: String): Int
+
+    // 单 string tenantID,返回 int(0=ok, 1=not_found, -1=internal)
+    fun HongyuanSDK_TenantDelete(tenantID: String): Int
+
+    // 单 string tenantID,返回 owned JSON cstring 或 "error: not_found"
+    fun HongyuanSDK_TenantGet(tenantID: String): Pointer?
+
+    // 无参,返回 owned JSON cstring 数组 [{tenant_id, plan, status, created_at_ms}]
+    fun HongyuanSDK_TenantList(): Pointer?
+
+    // ============ Sprint 22 v45.15 (audit.go) ============
+
+    // 4 个 string 入参(tenantID, actor, sinceISO, untilISO) + 1 个 int(limit)
+    // 返回 owned JSON cstring [{event_id, timestamp, actor, action, resource, metadata}]
+    fun HongyuanSDK_AuditQuery(
+        tenantID: String,
+        actor: String,
+        sinceISO: String,
+        untilISO: String,
+        limit: Int,
+    ): Pointer?
+
+    // ============ Sprint 21 v45.24 GAP-13 剩 2 (cognitive_orchestrator.go) ============
+
+    // ChargeTask:单 JSON 参 {task_id, complexity, fatigue}
+    // 返回 owned JSON cstring:{ok: bool, task_id, charged_amount, pfc_balance, reason}
+    fun HongyuanSDK_CognitiveOrchestratorChargeTask(handle: Long, requestJSON: String): Pointer?
+
+    // State:无参,取当前 PFC + mood + fatigue 全状态
+    // 返回 owned JSON cstring:{pfc_balance, mood_valence, mood_intensity, fatigue, recent_decisions[]}
+    fun HongyuanSDK_CognitiveOrchestratorState(handle: Long): Pointer?
+
+    // ============ Sprint 23 v45.16 (agent_run_with_tools.go) ============
+
+    // 单 JSON 参 {agent_id, query, tools[], max_steps}
+    // 返回 owned JSON cstring {steps[{thought, action, observation}], final_response, tool_calls_count}
+    fun HongyuanSDK_AgentRunWithTools(handle: Long, requestJSON: String): Pointer?
+
+    // ============ Sprint 23 v45.16 (memory_multimodal.go) ============
+
+    // 单 JSON 参 {entry_id, mime_type, embedding_modality, content, ...}
+    // 返回 owned JSON cstring:{entry_id, stored_at_ms, modalities[]}
+    fun HongyuanSDK_MemoryStoreMultimodal(handle: Long, multimodalJSON: String): Pointer?
+
+    // 单 string entryID
+    // 返回 owned JSON cstring:{entry_id, modalities[{type, content, embedding_dim}]}
+    fun HongyuanSDK_MemoryGetMultimodal(handle: Long, entryID: String): Pointer?
+
+    // ============ Sprint 24 v45.17 (memory_edit.go) ============
+
+    // 单 string key,返回 int(0=ok, 1=not_found, -1=internal)
+    fun HongyuanSDK_MemoryDelete(key: String): Int
+
+    // 3 个 string(key, value, provenanceJSON),返回 int(0=ok, 1=not_found, 2=conflict, -1=internal)
+    fun HongyuanSDK_MemoryEdit(key: String, value: String, provenanceJSON: String): Int
+
+    // ============ Sprint 25 v45.18 (memory_predicate.go) ============
+
+    // 2 个 string(predicatesJSON, ruleJSON)
+    // 返回 owned JSON cstring:{results[{predicate_id, matched: bool, confidence, explanation}]}
+    fun HongyuanSDK_PredicateEvaluate(
+        handle: Long,
+        predicatesJSON: String,
+        ruleJSON: String,
+    ): Pointer?
+
     // cstring 内存契约(沿用 HongyuanSDK.kt:138 readCString 模式)
     // 这两个是基座已有函数,新 C-ABI 复用同一组,避免引入第二套内存契约
     fun HongyuanSDK_CStringIsOwned(p: Pointer): Int
