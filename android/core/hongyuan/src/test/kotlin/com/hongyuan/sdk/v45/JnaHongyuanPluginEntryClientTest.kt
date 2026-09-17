@@ -122,6 +122,19 @@ internal class MockPluginEntryNative : HongyuanV45Native {
 
     // ============ Sprint 25 v45.18 memory_predicate.go 1 个 ============
     override fun HongyuanSDK_PredicateEvaluate(handle: Long, predicatesJSON: String, ruleJSON: String): Pointer? = null
+
+    // ============ Sprint 22-23 补 8 个 binding (Sprint 27 黄金契约 100% 对接) ============
+    // DualModel 5 个
+    override fun HongyuanSDK_DualModelDelegateWithStrategy(handle: Long, inputJSON: String): Pointer? = null
+    override fun HongyuanSDK_DualModelGetHandoffStrategyMetrics(handle: Long): Pointer? = null
+    override fun HongyuanSDK_DualModelResetHandoffStrategyMetrics(handle: Long): Pointer? = null
+    override fun HongyuanSDK_DualModelConfigure(handle: Long, configJSON: String): Pointer? = null
+    override fun HongyuanSDK_DualModelStream(handle: Long, inputJSON: String): Pointer? = null
+    // Hybrid 2 个
+    override fun HongyuanSDK_GetHybridDispatcherStats(handle: Long): Pointer? = null
+    override fun HongyuanSDK_UnregisterHybridDispatcher(handle: Long): Int = 0
+    // Memory 1 个
+    override fun HongyuanSDK_MemoryGetByID(handle: Long, entryID: String): Pointer? = null
     override fun HongyuanSDK_GetPluginEntry(handle: Long): Pointer? = null
     override fun HongyuanSDK_CStringIsOwned(p: Pointer): Int = 0
     override fun HongyuanSDK_FreeCString(p: Pointer) { /* no-op */ }

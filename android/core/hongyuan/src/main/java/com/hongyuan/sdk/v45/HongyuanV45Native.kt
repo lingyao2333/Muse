@@ -286,6 +286,36 @@ internal interface HongyuanV45Native : Library {
     // 返回 owned JSON cstring {steps[{thought, action, observation}], final_response, tool_calls_count}
     fun HongyuanSDK_AgentRunWithTools(handle: Long, requestJSON: String): Pointer?
 
+    // ============ Sprint 23 dual_model.go 补 5 个(之前只接了 Decide) ============
+
+    // DualModelDelegateWithStrategy:单 JSON 参(同 Decide,但允许外部指定策略)
+    fun HongyuanSDK_DualModelDelegateWithStrategy(handle: Long, inputJSON: String): Pointer?
+
+    // DualModelGetHandoffStrategyMetrics:无参,返回 handoff metrics JSON
+    fun HongyuanSDK_DualModelGetHandoffStrategyMetrics(handle: Long): Pointer?
+
+    // DualModelResetHandoffStrategyMetrics:无参,清零 metrics
+    fun HongyuanSDK_DualModelResetHandoffStrategyMetrics(handle: Long): Pointer?
+
+    // DualModelConfigure:单 JSON 参 {policy, fallback_chain, mode}
+    fun HongyuanSDK_DualModelConfigure(handle: Long, configJSON: String): Pointer?
+
+    // DualModelStream:单 JSON 参(流式决策)
+    fun HongyuanSDK_DualModelStream(handle: Long, inputJSON: String): Pointer?
+
+    // ============ Sprint 23 hybrid.go 补 2 个 ============
+
+    // GetHybridDispatcherStats:无参,返回 dispatcher 路由统计
+    fun HongyuanSDK_GetHybridDispatcherStats(handle: Long): Pointer?
+
+    // UnregisterHybridDispatcher:无参,反注册 dispatcher
+    fun HongyuanSDK_UnregisterHybridDispatcher(handle: Long): Int
+
+    // ============ Sprint 22 memory.go 补 1 个 ============
+
+    // MemoryGetByID:单 string entryID,返回单条 entry JSON
+    fun HongyuanSDK_MemoryGetByID(handle: Long, entryID: String): Pointer?
+
     // ============ Sprint 23 v45.16 (memory_multimodal.go) ============
 
     // 单 JSON 参 {entry_id, mime_type, embedding_modality, content, ...}

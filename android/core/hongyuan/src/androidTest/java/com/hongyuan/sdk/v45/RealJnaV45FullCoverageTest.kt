@@ -318,4 +318,83 @@ class RealJnaV45FullCoverageTest {
         )
         println("test38 predicateEvaluate: $result")
     }
+
+    // ============================================================
+    // Sprint 22-23 补 8 个 binding(黄金契约 100% 对接冲刺)— task 9.1d5
+    // ============================================================
+
+    @Test
+    fun test39_dual_model_delegate_with_strategy_real_cabi() = runBlocking {
+        val native = loadNative() ?: return@runBlocking
+        val handle = createHandle()
+        val client = JnaHongyuanDualModelExtrasClient(native, handle)
+        val result = client.delegateWithStrategy(
+            """{"input":"test","mode":"balanced","privacy_level":1,"strategy":"local_first"}"""
+        )
+        println("test39 delegateWithStrategy: $result")
+    }
+
+    @Test
+    fun test40_dual_model_handoff_metrics_real_cabi() = runBlocking {
+        val native = loadNative() ?: return@runBlocking
+        val handle = createHandle()
+        val client = JnaHongyuanDualModelExtrasClient(native, handle)
+        val result = client.getHandoffStrategyMetrics()
+        println("test40 handoffMetrics: $result")
+    }
+
+    @Test
+    fun test41_dual_model_reset_metrics_real_cabi() = runBlocking {
+        val native = loadNative() ?: return@runBlocking
+        val handle = createHandle()
+        val client = JnaHongyuanDualModelExtrasClient(native, handle)
+        val result = client.resetHandoffStrategyMetrics()
+        println("test41 resetMetrics: $result")
+    }
+
+    @Test
+    fun test42_dual_model_configure_real_cabi() = runBlocking {
+        val native = loadNative() ?: return@runBlocking
+        val handle = createHandle()
+        val client = JnaHongyuanDualModelExtrasClient(native, handle)
+        val result = client.configure("""{"policy":"aggressive","fallback_chain":["local","cloud"]}""")
+        println("test42 dualModelConfigure: $result")
+    }
+
+    @Test
+    fun test43_dual_model_stream_real_cabi() = runBlocking {
+        val native = loadNative() ?: return@runBlocking
+        val handle = createHandle()
+        val client = JnaHongyuanDualModelExtrasClient(native, handle)
+        val result = client.stream("""{"input":"stream test","mode":"balanced"}""")
+        println("test43 dualModelStream: $result")
+    }
+
+    @Test
+    fun test44_get_hybrid_dispatcher_stats_real_cabi() = runBlocking {
+        val native = loadNative() ?: return@runBlocking
+        val handle = createHandle()
+        val client = JnaHongyuanDualModelExtrasClient(native, handle)
+        val result = client.getHybridDispatcherStats()
+        println("test44 hybridStats: $result")
+    }
+
+    @Test
+    fun test45_unregister_hybrid_dispatcher_real_cabi() = runBlocking {
+        val native = loadNative() ?: return@runBlocking
+        val handle = createHandle()
+        val client = JnaHongyuanDualModelExtrasClient(native, handle)
+        val result = client.unregisterHybridDispatcher()
+        println("test45 unregisterHybridDispatcher: code=$result")
+        assertTrue("unregister code should be 0 or 1, got: $result", result in setOf(0, 1))
+    }
+
+    @Test
+    fun test46_memory_get_by_id_real_cabi() = runBlocking {
+        val native = loadNative() ?: return@runBlocking
+        val handle = createHandle()
+        val client = JnaHongyuanDualModelExtrasClient(native, handle)
+        val result = client.memoryGetByID("memory:emulator:realjna.test002")
+        println("test46 memoryGetByID: $result")
+    }
 }
