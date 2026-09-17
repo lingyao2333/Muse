@@ -13,9 +13,13 @@
 //   - 全应用只允许一份 config,所有页面看到一致的隐私边界
 //
 // 反向提供方(若 :core:plugin 升级 Hilt):可移除本文件,由 :core:plugin 自行 @Inject。
+//
+// 2026-09-17 修订:CloudAuditLog 和 DecisionLog 都改用 storageFile 持久化,
+// 改为 @Inject constructor + @ApplicationContext 而不是 object (避免 hardcoded paths)。
 
 package com.muse.feature.settings.cloud
 
+import android.content.Context
 import com.muse.plugin.cloud.CloudAuditLog
 import com.muse.plugin.cloud.CloudConfig
 import com.muse.plugin.cloud.CloudSyncController
@@ -27,7 +31,9 @@ import com.muse.plugin.rsi.SelfReflectionService
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
+import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
+import java.io.File
 import javax.inject.Singleton
 
 @Module
@@ -41,7 +47,10 @@ object PluginCapabilityModule {
 
     @Provides
     @Singleton
-    fun provideCloudAuditLog(): CloudAuditLog = CloudAuditLog.inMemory()
+    fun provideCloudAuditLog(@ApplicationContext context: Context): CloudAuditLog {
+        val file = File(context.filesDir, "cloud_audit_log.jsonl")
+        return CloudAuditLog(file)
+    }
 
     @Provides
     @Singleton
@@ -57,7 +66,10 @@ object PluginCapabilityModule {
 
     @Provides
     @Singleton
-    fun provideDecisionLog(): DecisionLog = DecisionLog()
+    fun provideDecisionLog(@ApplicationContext context: Context): DecisionLog {
+        val file = File(context.filesDir, "rsi_decision_log.jsonl")
+        return DecisionLog(file)
+    }
 
     @Provides
     @Singleton

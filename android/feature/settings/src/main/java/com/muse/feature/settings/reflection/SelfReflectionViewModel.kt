@@ -66,7 +66,8 @@ class SelfReflectionViewModel @Inject constructor(
 
     fun refresh() {
         viewModelScope.launch(Dispatchers.IO) {
-            val size = service.decisionLog().size()
+            // DecisionLog v45.30 改 API:无 size() 方法,改用 all().size
+            val size = service.decisionLog().all().size
             val hist = service.adjustmentHistory()
             _decisionLogSize.value = size
             _history.value = hist
