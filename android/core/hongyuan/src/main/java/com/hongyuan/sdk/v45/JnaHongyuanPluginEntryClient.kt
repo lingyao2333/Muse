@@ -24,7 +24,7 @@ import com.sun.jna.Pointer
 /**
  * PluginEntry 客户端 facade(占位)
  */
-class JnaHongyuanPluginEntryClient(
+class JnaHongyuanPluginEntryClient internal constructor(
     private val native: HongyuanV45Native,
     private val handle: Long,
 ) {
@@ -37,7 +37,13 @@ class JnaHongyuanPluginEntryClient(
      * @throws PluginEntryNotImplementedException 鸿元端未实装时(由调用方 catch 后降级)
      */
     fun getPluginEntry(): String? {
-        val raw = readOwnedCString(native.HongyuanSDK_GetPluginEntry(handle))
+        val raw = try {
+            readOwnedCString(native.HongyuanSDK_GetPluginEntry(handle))
+        } catch (e: UnsatisfiedLinkError) {
+            // JNA 在 .so 找不到符号时抛 UnsatisfiedLinkError(鸿元端 GetPluginEntry 当前未实装,
+            // 真实 .so 没有这个符号 — 等 Sprint 27.7 实装后这个 catch 会失效,直接走 OK 路径)
+            null
+        }
         if (raw == null || raw.startsWith("error: not_implemented")) {
             throw PluginEntryNotImplementedException(
                 "HongyuanSDK_GetPluginEntry 鸿元端未实装(Sprint 27.7 排期)," +

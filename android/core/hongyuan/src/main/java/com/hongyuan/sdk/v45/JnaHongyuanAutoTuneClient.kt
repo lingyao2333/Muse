@@ -28,7 +28,7 @@ import com.sun.jna.Pointer
  * val client = JnaHongyuanAutoTuneClient(native, handle = sdkInstance.handle)
  * ```
  */
-class JnaHongyuanAutoTuneClient(
+class JnaHongyuanAutoTuneClient internal constructor(
     private val native: HongyuanV45Native,
     private val handle: Long,
 ) {

@@ -240,4 +240,117 @@ class RealJnaLoadTest {
         }
         println("=== end diagnostic ===")
     }
+
+    // ============================================================
+    // Sprint 27 P0-1 v45.31 + Sprint 26.5 v45.30 — AutoTune 三件套
+    // ============================================================
+
+    @Test
+    fun test08_trigger_auto_tune_real_cabi() = runBlocking {
+        val native = loadNative() ?: run {
+            fail("Native.load failed"); return@runBlocking
+        }
+        val handle = createHandle()
+        assertTrue("handle must be non-zero", handle != 0L)
+
+        val client = JnaHongyuanAutoTuneClient(native, handle = handle)
+        val envelope = client.triggerAutoTune("""{"mode":"on_demand"}""")
+
+        // 鸿元端:即使 handle 失效或入参 nil 也走 envelope,不抛 C 异常
+        // 真 .so 必返非 null JSON(或 "error: ..." 前缀)
+        assertNotNull("trigger envelope must not be null", envelope)
+        println("RealJnaLoadTest.test08 trigger envelope: $envelope")
+    }
+
+    @Test
+    fun test09_get_auto_tune_suggestions_real_cabi() = runBlocking {
+        val native = loadNative() ?: run {
+            fail("Native.load failed"); return@runBlocking
+        }
+        val handle = createHandle()
+        val client = JnaHongyuanAutoTuneClient(native, handle = handle)
+
+        val result = client.getAutoTuneSuggestions(
+            """{"since_ms":0,"until_ms":9999999999999,"status_filter":"pending"}"""
+        )
+        assertNotNull("suggestions response must not be null", result)
+        println("RealJnaLoadTest.test09 suggestions: $result")
+    }
+
+    @Test
+    fun test10_accept_suggestion_real_cabi() = runBlocking {
+        val native = loadNative() ?: run {
+            fail("Native.load failed"); return@runBlocking
+        }
+        val handle = createHandle()
+        val client = JnaHongyuanAutoTuneClient(native, handle = handle)
+
+        val result = client.acceptSuggestion(
+            """{"suggestion_id":"synthetic-test","actor":"realjna","scope":"emulator","note":"test10"}"""
+        )
+        assertNotNull("accept response must not be null", result)
+        println("RealJnaLoadTest.test10 accept: $result")
+    }
+
+    // ============================================================
+    // Sprint 21 v45.24 GAP-13 — Cognitive Orchestrator
+    // ============================================================
+
+    @Test
+    fun test11_cognitive_orchestrator_decide_real_cabi() = runBlocking {
+        val native = loadNative() ?: run {
+            fail("Native.load failed"); return@runBlocking
+        }
+        val handle = createHandle()
+        val client = JnaHongyuanCognitiveOrchestratorClient(native, handle = handle)
+
+        val result = client.decide(
+            """{"query":"emulator real JNA test","complexity":0.5,"fatigue":0.2,"reward":0.0}"""
+        )
+        assertNotNull("cognitive decide response must not be null", result)
+        println("RealJnaLoadTest.test11 decide: $result")
+    }
+
+    @Test
+    fun test12_cognitive_orchestrator_decide_batch_real_cabi() = runBlocking {
+        val native = loadNative() ?: run {
+            fail("Native.load failed"); return@runBlocking
+        }
+        val handle = createHandle()
+        val client = JnaHongyuanCognitiveOrchestratorClient(native, handle = handle)
+
+        val result = client.decideBatch(
+            """{"samples":[{"query":"a","complexity":0.4},{"query":"b","complexity":0.8,"fatigue":0.3,"reward":0.1}]}"""
+        )
+        assertNotNull("decideBatch response must not be null", result)
+        println("RealJnaLoadTest.test12 decideBatch: $result")
+    }
+
+    // ============================================================
+    // Sprint 27 Plugin SPI 占位 — 期望 "error: not_implemented"
+    // ============================================================
+
+    @Test
+    fun test13_plugin_entry_throws_not_implemented() {
+        val native = loadNative() ?: run {
+            fail("Native.load failed"); return
+        }
+        val handle = createHandle()
+        val client = JnaHongyuanPluginEntryClient(native, handle = handle)
+
+        // 鸿元端 GetPluginEntry 当前未实装(Sprint 27.7 排期)
+        // 期望 wrapper 抛 PluginEntryNotImplementedException
+        val thrown = try {
+            client.getPluginEntry()
+            null
+        } catch (e: PluginEntryNotImplementedException) {
+            e
+        }
+        assertNotNull(
+            "PluginEntry must throw PluginEntryNotImplementedException since " +
+                "鸿元 GetPluginEntry is not yet implemented (Sprint 27.7 排期)",
+            thrown,
+        )
+        println("RealJnaLoadTest.test13 caught expected exception: ${thrown!!.message}")
+    }
 }

@@ -20,7 +20,7 @@ import com.sun.jna.Pointer
 /**
  * Cognitive Orchestrator 客户端 facade
  */
-class JnaHongyuanCognitiveOrchestratorClient(
+class JnaHongyuanCognitiveOrchestratorClient internal constructor(
     private val native: HongyuanV45Native,
     private val handle: Long,
 ) {
