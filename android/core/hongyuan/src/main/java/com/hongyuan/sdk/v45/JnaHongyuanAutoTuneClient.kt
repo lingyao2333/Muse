@@ -61,7 +61,7 @@ class JnaHongyuanAutoTuneClient internal constructor(
      *           mode, started_at_ms, finished_at_ms?, scheduler_stats}`
      *         即使 handle 失效或入参 nil 也走 envelope,不抛 C 返回码
      */
-    fun triggerAutoTune(requestJSON: String): String? =
+    open fun triggerAutoTune(requestJSON: String): String? =
         readOwnedCString(native.HongyuanSDK_TriggerAutoTune(handle, requestJSON))
 
     /**

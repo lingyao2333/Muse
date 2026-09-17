@@ -309,4 +309,189 @@ class LocalRSIEngineTest {
         }
         assertEquals(15, engine.feedbackCount())
     }
+
+    // ============================================================
+    // Sprint 27 P0-1 — LocalRSIEngine 接入鸿元 AutoTune Scheduler
+    // ============================================================
+
+    /**
+     * MockAutoTune:实现 RSIEngineAutoTune interface,记录 trigger 调用并返 envelope。
+     * 用 fun interface (SAM) 不需要写完整 class 体,直接 lambda 即可。
+     */
+    private class MockAutoTune(
+        val envelopeOk: String = """{"ok":true,"trigger_status":"ok","mode":"on_feedback","scheduler_stats":{"runs":1}}""",
+    ) : RSIEngineAutoTune {
+        val triggerCalls: MutableList<String> = mutableListOf()
+        var nextEnvelope: String? = envelopeOk
+
+        override fun triggerAutoTune(requestJSON: String): String? {
+            triggerCalls.add(requestJSON)
+            return nextEnvelope
+        }
+    }
+
+    @Test
+    fun `iterateOnce after Promoted triggers autoTune with on_feedback mode`() = runBlocking {
+        val mockAutoTune = MockAutoTune()
+        val engineWithAutoTune = LocalRSIEngine(
+            context = null,
+            loader = mockLoader,
+            pinnedKeyStore = mockKeyStore,
+            rsiCapability = mockRsi.apply {
+                iterateResult = RSIResult(
+                    iterationId = "iter-promoted-with-trigger",
+                    shouldPromote = true,
+                    artifacts = listOf(
+                        Artifact(
+                            filename = "adapter.bin",
+                            sha256 = "ab".repeat(32),
+                            ed25519Sig = "cd".repeat(64),
+                            ed25519PubKey = "ef".repeat(32),
+                            sizeBytes = 100,
+                            platform = "android-arm64",
+                        )
+                    ),
+                    metricsBefore = emptyMap(),
+                    metricsAfter = mapOf("accuracy" to 0.85)
+                )
+            },
+            config = RSIConfig.DEFAULT.copy(feedbackThreshold = 10),
+            feedbackCollector = testCollector,
+            artifactsDirOverride = tempFolder.root,
+            autoTuneClient = mockAutoTune,
+        )
+
+        // 累积 15 条 feedback,iterateOnce 会 drain + iterate + applyLora + triggerAutoTune
+        repeat(15) { testCollector.record(FeedbackType.ACCEPT, FeedbackTarget.PERSONA_RESPONSE, "p-$it", 0.9) }
+        val result = engineWithAutoTune.iterateOnce()
+
+        // 断言:iterateOnce 完成后 triggerAutoTune 被调一次,mode=on_feedback
+        assertTrue("expected Promoted, got: $result", result is RSIEngineResult.Promoted)
+        assertEquals(1, mockAutoTune.triggerCalls.size)
+        assertEquals(
+            """{"mode":"on_feedback"}""",
+            mockAutoTune.triggerCalls[0],
+        )
+        // Sprint 27 P0-1:triggerEnvelope 携带回 Promoted
+        val promoted = result as RSIEngineResult.Promoted
+        assertNotNull("triggerEnvelope must be populated when autoTuneClient injected", promoted.triggerEnvelope)
+        assertTrue(
+            "envelope should contain ok=true, got: ${promoted.triggerEnvelope}",
+            promoted.triggerEnvelope!!.contains("\"ok\":true"),
+        )
+    }
+
+    @Test
+    fun `iterateOnce after Rejected also triggers autoTune with on_feedback mode`() = runBlocking {
+        val mockAutoTune = MockAutoTune()
+        val engineWithAutoTune = LocalRSIEngine(
+            context = null,
+            loader = mockLoader,
+            pinnedKeyStore = mockKeyStore,
+            rsiCapability = mockRsi.apply {
+                // Plugin 返回 shouldPromote=false + artifacts 非空 → Rejected
+                iterateResult = RSIResult(
+                    iterationId = "iter-rejected",
+                    shouldPromote = false,
+                    artifacts = listOf(Artifact(
+                        filename = "x.bin",
+                        sha256 = "ab".repeat(32),
+                        ed25519Sig = "cd".repeat(64),
+                        ed25519PubKey = "ef".repeat(32),
+                        sizeBytes = 1,
+                        platform = "android-arm64",
+                    )),
+                    metricsBefore = emptyMap(),
+                    metricsAfter = mapOf("accuracy" to 0.55),
+                )
+            },
+            config = RSIConfig.DEFAULT.copy(feedbackThreshold = 10),
+            feedbackCollector = testCollector,
+            artifactsDirOverride = tempFolder.root,
+            autoTuneClient = mockAutoTune,
+        )
+
+        repeat(15) { testCollector.record(FeedbackType.ACCEPT, FeedbackTarget.PERSONA_RESPONSE, "p-$it", 0.3) }
+        val result = engineWithAutoTune.iterateOnce()
+
+        assertTrue("expected Rejected, got: $result", result is RSIEngineResult.Rejected)
+        assertEquals(1, mockAutoTune.triggerCalls.size)
+        val rejected = result as RSIEngineResult.Rejected
+        assertNotNull("Rejected should also carry triggerEnvelope", rejected.triggerEnvelope)
+    }
+
+    @Test
+    fun `iterateOnce without autoTuneClient gracefully skips trigger`() = runBlocking {
+        // 默认 engine(setup) 不注入 autoTuneClient
+        mockRsi.iterateResult = RSIResult(
+            iterationId = "iter-no-autotune",
+            shouldPromote = true,
+            artifacts = listOf(Artifact(
+                filename = "adapter.bin",
+                sha256 = "ab".repeat(32),
+                ed25519Sig = "cd".repeat(64),
+                ed25519PubKey = "ef".repeat(32),
+                sizeBytes = 100,
+                platform = "android-arm64",
+            )),
+            metricsBefore = emptyMap(),
+            metricsAfter = emptyMap(),
+        )
+        repeat(15) { testCollector.record(FeedbackType.ACCEPT, FeedbackTarget.PERSONA_RESPONSE, "p-$it", 0.9) }
+
+        val result = engine.iterateOnce()  // engine 默认无 autoTuneClient
+
+        assertTrue("expected Promoted, got: $result", result is RSIEngineResult.Promoted)
+        val promoted = result as RSIEngineResult.Promoted
+        assertNull("triggerEnvelope should be null when autoTuneClient not injected",
+            promoted.triggerEnvelope)
+    }
+
+    @Test
+    fun `triggerAutoTuneOnDemand with ON_DEMAND mode calls C-ABI with on_demand`() = runBlocking {
+        val mockAutoTune = MockAutoTune()
+        val engineWithAutoTune = LocalRSIEngine(
+            context = null,
+            loader = mockLoader,
+            pinnedKeyStore = mockKeyStore,
+            rsiCapability = mockRsi,
+            config = RSIConfig.DEFAULT.copy(feedbackThreshold = 10),
+            feedbackCollector = testCollector,
+            artifactsDirOverride = tempFolder.root,
+            autoTuneClient = mockAutoTune,
+        )
+
+        val envelope = engineWithAutoTune.triggerAutoTuneOnDemand(RSITriggerMode.ON_DEMAND)
+
+        assertEquals(1, mockAutoTune.triggerCalls.size)
+        assertEquals("""{"mode":"on_demand"}""", mockAutoTune.triggerCalls[0])
+        assertTrue(envelope!!.contains("trigger_status"))
+    }
+
+    @Test
+    fun `triggerAutoTuneOnDemand default mode is ON_DEMAND`() = runBlocking {
+        val mockAutoTune = MockAutoTune()
+        val engineWithAutoTune = LocalRSIEngine(
+            context = null,
+            loader = mockLoader,
+            pinnedKeyStore = mockKeyStore,
+            rsiCapability = mockRsi,
+            config = RSIConfig.DEFAULT.copy(feedbackThreshold = 10),
+            feedbackCollector = testCollector,
+            artifactsDirOverride = tempFolder.root,
+            autoTuneClient = mockAutoTune,
+        )
+
+        engineWithAutoTune.triggerAutoTuneOnDemand()  // 默认模式
+
+        assertEquals(1, mockAutoTune.triggerCalls.size)
+        assertEquals("""{"mode":"on_demand"}""", mockAutoTune.triggerCalls[0])
+    }
+
+    @Test
+    fun `RSITriggerMode wireValue matches 鸿元 scheduler mode`() {
+        assertEquals("on_demand", RSITriggerMode.ON_DEMAND.wireValue)
+        assertEquals("on_feedback", RSITriggerMode.ON_FEEDBACK.wireValue)
+        assertEquals("daily", RSITriggerMode.DAILY.wireValue)
+    }
 }

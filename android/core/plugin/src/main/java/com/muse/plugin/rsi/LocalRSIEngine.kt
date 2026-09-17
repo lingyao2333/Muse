@@ -9,6 +9,8 @@
 //     1) 收集 feedback
 //     2) 调 Plugin 的 RSIv1Capability.Iterate(由 GrandSource localrsi 编排)
 //     3) 拿到 RSIResult 后激活 LoRA adapter(不是完整模型)
+//   - 2026-09-17 增:iterateOnce 完成后可选调 HongyuanSDK_TriggerAutoTune("on_feedback"),
+//     让鸿元侧 Sprint 27 P0-1 Scheduler 真正活起来(cap/cooldown/stats 全生效)
 //
 // Sprint 27.8 修订:产物从"完整模型"改为"LoRA adapter"
 //   - LoRA 是数据,不是模型
@@ -36,6 +38,25 @@ import kotlinx.coroutines.withContext
 import java.io.File
 
 /**
+ * Sprint 27 P0-1:RSI 引擎可选的 AutoTune Scheduler 抽象
+ *
+ * 设计目的:
+ *   - :core:plugin 是契约层,不应直接依赖 :core:hongyuan(JnaHongyuanAutoTuneClient)
+ *   - 由 :app 层在构造 LocalRSIEngine 时把 JnaHongyuanAutoTuneClient(或未来其他实现)
+ *     适配到这个接口,然后传入
+ *
+ * 调用语义:
+ *   - 输入 `{mode: "on_demand"|"on_feedback"|"daily"}` JSON 字符串
+ *   - 输出 envelope JSON 字符串(ok / busy / cap_hit / cooldown / error)
+ *     或 null(未实装/异常)
+ *
+ * 真实实装:JnaHongyuanAutoTuneClient(在 :core:hongyuan 模块,通过 JNA 调鸿元 v45.32+ C-ABI)
+ */
+fun interface RSIEngineAutoTune {
+    fun triggerAutoTune(requestJSON: String): String?
+}
+
+/**
  * RSI 引擎结果(Muse 端表示)
  */
 sealed class RSIEngineResult {
@@ -43,12 +64,15 @@ sealed class RSIEngineResult {
         val iterationId: String,
         val loraAdapter: String,            // ← LoRA adapter 路径(非完整模型)
         val metricsBefore: Map<String, Double>,
-        val metricsAfter: Map<String, Double>
+        val metricsAfter: Map<String, Double>,
+        /** Sprint 27 P0-1:iterate 完成后触发的鸿元 Scheduler trigger envelope(可选) */
+        val triggerEnvelope: String? = null,
     ) : RSIEngineResult()
 
     data class Rejected(
         val reason: String,
-        val metrics: Map<String, Double>
+        val metrics: Map<String, Double>,
+        val triggerEnvelope: String? = null,
     ) : RSIEngineResult()
 
     data class Failed(
@@ -59,9 +83,24 @@ sealed class RSIEngineResult {
 }
 
 /**
+ * RSI Scheduler 触发模式(Sprint 27 P0-1)
+ *
+ * 对应鸿元 HongyuanSDK_TriggerAutoTune mode 字段:
+ *   - on_demand   → 用户主动按"立即 RSI"按钮
+ *   - on_feedback → feedback 累积到 threshold 自动触发(iterateOnce 默认行为)
+ *   - daily       → 24h 周期触发(需用户 opt-in daily cron)
+ */
+enum class RSITriggerMode(val wireValue: String) {
+    ON_DEMAND("on_demand"),
+    ON_FEEDBACK("on_feedback"),
+    DAILY("daily"),
+}
+
+/**
  * LocalRSIEngine — Muse 端薄包装
  *
  * 唯一职责:采集 feedback → 调 Plugin Iterate() → 应用 LoRA adapter
+ *           (可选)iterate 完成后调鸿元 Sprint 27 P0-1 Scheduler triggerAutoTune
  */
 class LocalRSIEngine(
     private val context: android.content.Context?,
@@ -74,7 +113,16 @@ class LocalRSIEngine(
     /** 当前 base model 标识(传递给 Plugin) */
     private val baseModelId: String = "default-base-model",
     /** 当前 LoRA adapter(增量训练起点) */
-    private val currentLoraFile: String? = null
+    private val currentLoraFile: String? = null,
+    // ============ Sprint 27 P0-1 新增(2026-09-17)============
+    /**
+     * 鸿元 AutoTune 调度抽象(Sprint 27 P0-1),可选注入。
+     * 若 null,iterateOnce 不触发 triggerAutoTune(降级到纯 iterate 路径,不影响主流程)。
+     *
+     * 真实实现由 :app 层把 JnaHongyuanAutoTuneClient(cor :core:hongyuan)适配成
+     * 本接口后传入,plugin module 不直接依赖 :core:hongyuan。
+     */
+    private val autoTuneClient: RSIEngineAutoTune? = null,
 ) {
     private val collector: FeedbackCollector by lazy {
         feedbackCollector ?: FeedbackCollector(
@@ -101,6 +149,8 @@ class LocalRSIEngine(
      *   1) drain feedback
      *   2) 调 rsiCapability.iterate(batch)  ← Plugin 端编排(LoRA training)
      *   3) 解析 RSIResult:ShouldPromote 时激活 LoRA adapter
+     *   4) (Sprint 27 P0-1 新增)Promoted/Rejected 后调 autoTuneClient.triggerAutoTune("on_feedback")
+     *      让鸿元 Scheduler 记录本次 cycle stats(cap/cooldown 累积生效)
      */
     suspend fun iterateOnce(): RSIEngineResult = withContext(Dispatchers.Default) {
         if (!config.enabled) {
@@ -135,6 +185,11 @@ class LocalRSIEngine(
 
         Log.i(TAG, "Plugin Iterate() returned: iterationId=${result.iterationId}, shouldPromote=${result.shouldPromote}, artifacts=${result.artifacts.size}")
 
+        // Sprint 27 P0-1:iterate 完成后调鸿元 Scheduler triggerAutoTune
+        // - 让 cap/cooldown/stats 真实生效
+        // - envelope 失败时(busy/cap_hit/cooldown)不抛错,继续走主流程
+        val envelope = triggerAutoTuneInternal(RSITriggerMode.ON_FEEDBACK, iterationContext = result.iterationId)
+
         // ShouldPromote = false → Plugin 端决定 rejected 或 insufficient
         if (!result.shouldPromote) {
             return@withContext if (result.artifacts.isEmpty()) {
@@ -142,13 +197,60 @@ class LocalRSIEngine(
             } else {
                 RSIEngineResult.Rejected(
                     reason = "promoter rejected",
-                    metrics = result.metricsAfter
+                    metrics = result.metricsAfter,
+                    triggerEnvelope = envelope,
                 )
             }
         }
 
         // ShouldPromote = true → Plugin 返回的 LoRA adapter 需要被 Muse 激活
-        return@withContext applyLora(result)
+        val promoted = applyLora(result)
+        when (promoted) {
+            is RSIEngineResult.Promoted -> promoted.copy(triggerEnvelope = envelope)
+            else -> promoted
+        }
+    }
+
+    /**
+     * 公开 trigger:UI 层主动触发 RSI cycle
+     *
+     * 例如:用户按 Settings > RSI > "立即 AutoTune" 按钮,绕过 feedback threshold
+     *
+     * @param mode 三种 trigger 模式之一
+     * @return 鸿元 trigger envelope JSON(ok / busy / cap_hit / cooldown)
+     *         或 null(autoTuneClient 未注入 / 真 JNA 调用失败)
+     */
+    suspend fun triggerAutoTuneOnDemand(
+        mode: RSITriggerMode = RSITriggerMode.ON_DEMAND,
+    ): String? = withContext(Dispatchers.Default) {
+        triggerAutoTuneInternal(mode, iterationContext = "user-initiated")
+    }
+
+    /**
+     * 内部 trigger:调鸿元 C-ABI HongyuanSDK_TriggerAutoTune
+     *
+     * - autoTuneClient == null → 返 null(Muse 业务层降级到纯 iterate 路径)
+     * - 调用失败(UnsatisfiedLinkError / RPC 错误)→ 返 null,log warn,不抛
+     * - envelope busy/cap_hit → 正常返 envelope 字符串(给上层判断)
+     */
+    private fun triggerAutoTuneInternal(
+        mode: RSITriggerMode,
+        iterationContext: String,
+    ): String? {
+        val client = autoTuneClient ?: run {
+            Log.d(TAG, "triggerAutoTune skipped: autoTuneClient not injected (mode=$mode, ctx=$iterationContext)")
+            return null
+        }
+        return try {
+            val request = """{"mode":"${mode.wireValue}"}"""
+            val envelope = client.triggerAutoTune(request)
+            Log.i(TAG, "triggerAutoTune mode=$mode ctx=$iterationContext envelope=$envelope")
+            envelope
+        } catch (e: Throwable) {
+            // busy/cap_hit envelope 不会 throw — 这路径只 catch 真实异常(UnsatisfiedLinkError 等)
+            Log.w(TAG, "triggerAutoTune failed (mode=$mode, ctx=$iterationContext): ${e.message}")
+            null
+        }
     }
 
     /**
