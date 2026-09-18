@@ -17,14 +17,17 @@
 //   3. 重新计算 sha256 并替换下方 <sha256>
 //   4. commit "build: bump hongyuan-sdk.aar to <new sha256 prefix>"
 //
-// 当前版本(v45.32-sprint27-cloud-push, 2026-09-17):
-//   - Gradle build-aar.sh --abi arm64-v8a,x86_64
-//   - 77 C-ABI exports(从 v45.30 的 41 增至 77,含 Sprint 27 TriggerAutoTune +
-//     Sprint 26.5 GetAutoTuneSuggestions + AcceptSuggestion + Plugin SPI Capability 9 项)
-//   - jni/arm64-v8a/libhongyuan-sdk.so: 14M(0x7c23f4 HongyuanSDK_AcceptSuggestion 等)
-//   - jni/x86_64/libhongyuan-sdk.so: 29M
-//   - SHA256: 540182d1c40d71f5130955720c6ecb396a08e3ae8ba3e9c5d0fe1bc2da27cd9b
+// 当前版本(v45.32-sprint27.7, 2026-09-18):
+//   - Sprint 27.7 PluginEntry 鸿元端真实现: HongyuanSDK_GetPluginEntry C-ABI 上线
+//   - 78 C-ABI exports(从 v45.32-sprint27-cloud-push 的 77 增至 78,PluginEntry 真实现)
+//   - sdkshared/default_plugin.go: DefaultPlugin 实现 Plugin interface
+//   - sdkshared/mobile.go: HongyuanSDK_GetPluginEntry //export 返 JSON envelope
+//     {ok, plugin: {name=grandsource-default, version=v45.32, type=builtin, status=active, capabilities[]}, error}
+//   - jni/arm64-v8a/libhongyuan-sdk.so: 9.7M
+//   - jni/x86_64/libhongyuan-sdk.so: 20.2M
+//   - SHA256: b991cd971a5aff8238019de4ea974a70b8ae0ca66dc12c719b42d50f6244572e
 //
 // 历史版本:
+//   - v45.32-sprint27-cloud-push (2026-09-17): sha256 = 540182d1c40d71f5130955720c6ecb396a08e3ae8ba3e9c5d0fe1bc2da27cd9b
 //   - v45.30 (2026-09-15 Sprint 26.5): sha256 = 4f22efa461eedf587945188babf1f4ee4e7a5c0641fa2beb8db033206ce474b4
-540182d1c40d71f5130955720c6ecb396a08e3ae8ba3e9c5d0fe1bc2da27cd9b  hongyuan-sdk.aar
+b991cd971a5aff8238019de4ea974a70b8ae0ca66dc12c719b42d50f6244572e  hongyuan-sdk.aar

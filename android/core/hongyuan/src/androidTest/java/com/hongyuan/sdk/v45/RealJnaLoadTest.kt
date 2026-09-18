@@ -327,30 +327,75 @@ class RealJnaLoadTest {
     }
 
     // ============================================================
-    // Sprint 27 Plugin SPI 占位 — 期望 "error: not_implemented"
+    // Sprint 27.7+ PluginEntry 真 JNA round-trip — 验证 envelope 形状
     // ============================================================
 
     @Test
-    fun test13_plugin_entry_throws_not_implemented() {
+    fun test13_plugin_entry_returns_valid_envelope() {
         val native = loadNative() ?: run {
             fail("Native.load failed"); return
         }
         val handle = createHandle()
         val client = JnaHongyuanPluginEntryClient(native, handle = handle)
 
-        // 鸿元端 GetPluginEntry 当前未实装(Sprint 27.7 排期)
-        // 期望 wrapper 抛 PluginEntryNotImplementedException
-        val thrown = try {
-            client.getPluginEntry()
-            null
-        } catch (e: PluginEntryNotImplementedException) {
-            e
-        }
+        // Sprint 27.7+ 鸿元端 HongyuanSDK_GetPluginEntry 已实装:
+        //   sdkshared/default_plugin.go:DefaultPlugin 实现 Plugin interface
+        //   sdkshared/mobile.go:HongyuanSDK_GetPluginEntry //export 返 JSON envelope
+        //   envelope schema: {ok, plugin: {name, version, type, status, capabilities[]}, error}
+        //
+        // wrapper 设计(分层策略):
+        //   - C-ABI 成功 → 返 envelope JSON 字符串
+        //   - C-ABI 失败(UnsatisfiedLinkError)→ 返 null,不抛异常
+        //   - 异常路径降级:caller 读 envelope.ok 字段决定行为
+        //
+        // 这里验证 emulator 上真 JNA round-trip 返 grandsource-default envelope。
+        val envelopeRaw = client.getPluginEntry()
         assertNotNull(
-            "PluginEntry must throw PluginEntryNotImplementedException since " +
-                "鸿元 GetPluginEntry is not yet implemented (Sprint 27.7 排期)",
-            thrown,
+            "PluginEntry C-ABI must return non-null envelope on emulator (Sprint 27.7+ 实现). " +
+                "Null 表示 UnsatisfiedLinkError,SDK build 链路可能有问题。",
+            envelopeRaw,
         )
-        println("RealJnaLoadTest.test13 caught expected exception: ${thrown!!.message}")
+
+        val env = client.parseEnvelope(envelopeRaw)
+        assertNotNull(
+            "envelope JSON must parse to PluginEntryEnvelope",
+            env,
+        )
+        assertTrue(
+            "envelope.ok must be true, got: ${env!!.ok}",
+            env.ok,
+        )
+        assertNotNull(
+            "envelope.plugin must not be null for ok=true",
+            env.plugin,
+        )
+        assertEquals(
+            "plugin.name must be 'grandsource-default'",
+            "grandsource-default",
+            env.plugin!!.name,
+        )
+        assertEquals(
+            "plugin.type must be 'builtin'",
+            "builtin",
+            env.plugin.type,
+        )
+        assertEquals(
+            "plugin.status must be 'active'",
+            "active",
+            env.plugin.status,
+        )
+        assertTrue(
+            "plugin.capabilities must not be empty",
+            env.plugin.capabilities.isNotEmpty(),
+        )
+        assertTrue(
+            "capabilities should include 'infer'",
+            env.plugin.capabilities.contains("infer"),
+        )
+        println(
+            "RealJnaLoadTest.test13 PluginEntry envelope: " +
+                "name=${env.plugin.name}, version=${env.plugin.version}, " +
+                "type=${env.plugin.type}, capabilities=${env.plugin.capabilities}",
+        )
     }
 }
