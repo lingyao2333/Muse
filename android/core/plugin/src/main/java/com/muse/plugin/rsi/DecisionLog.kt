@@ -166,4 +166,14 @@ class DecisionLog(
             }
         }
     }
+
+    companion object {
+        /**
+         * 内存版决策日志(测试 / 预览用,不写磁盘)
+         * 用 createTempFile + deleteOnExit 保证 Process 内单例语义,生命周期 = JVM
+         */
+        fun inMemory(): DecisionLog = DecisionLog(
+            storageFile = java.io.File.createTempFile("decision-log-test", ".jsonl").apply { deleteOnExit() }
+        )
+    }
 }

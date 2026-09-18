@@ -51,6 +51,7 @@ junit = "4.13.2"
 androidx-junit = "1.2.1"
 espresso-core = "3.6.1"
 kotlinx-coroutines-test = "1.8.1"
+androidx-arch-core-testing = "2.2.0"
 # I/C/D 步闭环验证(2026-09-10):Compose UI test + Hilt 测试
 hilt-android-testing = "2.51.1"
 truth = "1.4.4"
@@ -124,6 +125,7 @@ mockk = { group = "io.mockk", name = "mockk", version.ref = "mockk" }
 mockk-android = { group = "io.mockk", name = "mockk-android", version.ref = "mockk" }
 turbine = { group = "app.cash.turbine", name = "turbine", version.ref = "turbine" }
 androidx-test-core = { group = "androidx.test", name = "core-ktx", version = "1.6.1" }
+androidx-arch-core-testing = { group = "androidx.arch.core", name = "core-testing", version.ref = "androidx-arch-core-testing" }
 androidx-compose-ui-test-junit4 = { group = "androidx.compose.ui", name = "ui-test-junit4" }
 androidx-compose-ui-test-manifest = { group = "androidx.compose.ui", name = "ui-test-manifest" }
 # I/C/D 步闭环验证(2026-09-10)

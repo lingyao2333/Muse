@@ -11,7 +11,9 @@
 //
 // 注意:
 //   - SelfReflectionService 不是 suspend,所有方法可同步调用
-//   - 但放到 viewModelScope.launch(Dispatchers.IO) 保证不阻塞主线程
+//   - 决策日志/反思/调整都是内存操作(<1ms),无需 Dispatchers.IO
+//   - viewModelScope.launch 默认走 Dispatchers.Main.immediate(测试可被 StandardTestDispatcher 接管)
+//   - 之前用 IO 是过度防御 — 反而让 unit test 的 advanceUntilIdle 落空,导致 _lastResult.value 一直 null
 
 package com.muse.feature.settings.reflection
 
@@ -22,14 +24,12 @@ import com.muse.plugin.rsi.ReflectionResult
 import com.muse.plugin.rsi.RSIConfig
 import com.muse.plugin.rsi.SelfReflectionService
 import dagger.hilt.android.lifecycle.HiltViewModel
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import javax.inject.Inject
 
 sealed class ReflectionEvent {
@@ -65,7 +65,7 @@ class SelfReflectionViewModel @Inject constructor(
     }
 
     fun refresh() {
-        viewModelScope.launch(Dispatchers.IO) {
+        viewModelScope.launch {
             // DecisionLog v45.30 改 API:无 size() 方法,改用 all().size
             val size = service.decisionLog().all().size
             val hist = service.adjustmentHistory()
@@ -75,7 +75,7 @@ class SelfReflectionViewModel @Inject constructor(
     }
 
     fun runOnce() {
-        viewModelScope.launch(Dispatchers.IO) {
+        viewModelScope.launch {
             _loading.value = true
             try {
                 val newCfg = service.runOnce(_config.value)
@@ -93,7 +93,7 @@ class SelfReflectionViewModel @Inject constructor(
     }
 
     fun reflectOnly() {
-        viewModelScope.launch(Dispatchers.IO) {
+        viewModelScope.launch {
             _loading.value = true
             try {
                 val result = service.reflect()
@@ -108,7 +108,7 @@ class SelfReflectionViewModel @Inject constructor(
     }
 
     fun rollback() {
-        viewModelScope.launch(Dispatchers.IO) {
+        viewModelScope.launch {
             try {
                 val restored = service.rollback(_config.value)
                 if (restored != null) {

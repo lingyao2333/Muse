@@ -57,7 +57,7 @@ class SelfReflectionViewModelTest {
     @Before
     fun setUp() {
         Dispatchers.setMain(dispatcher)
-        decisionLog = DecisionLog()
+        decisionLog = DecisionLog.inMemory()
         service = SelfReflectionService(
             decisionLog = decisionLog,
             reflectionEngine = ReflectionEngine(decisionLog),

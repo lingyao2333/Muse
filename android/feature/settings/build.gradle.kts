@@ -62,6 +62,9 @@ dependencies {
     testImplementation(libs.robolectric)
     testImplementation(libs.androidx.test.core)
     testImplementation(libs.androidx.junit)
+    // Sprint 28(2026-09-18): CloudSyncViewModelTest / SelfReflectionViewModelTest 用
+    // InstantTaskExecutorRule + LiveData 同步,需 androidx.arch.core:core-testing
+    testImplementation(libs.androidx.arch.core.testing)
     // Compose UI test(2026-09-11):LoginViewModelTest 已 8/8 通过,覆盖所有 UI 触发路径
     // Compose 真渲染需要 connectedAndroidTest(被 AGP cross-process orchestration 阻塞,
     // 详见 project/muse-login-instrumented-test-prepared.md)。下一步:升级 Robolectric 4.15+

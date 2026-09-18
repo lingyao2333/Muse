@@ -27,7 +27,6 @@
 
 package com.muse.feature.settings.rsi
 
-import android.util.Log
 import com.hongyuan.sdk.HongyuanInstance
 import com.hongyuan.sdk.HongyuanSDK
 import com.hongyuan.sdk.v45.JnaHongyuanAutoTuneClient
@@ -55,14 +54,16 @@ class RSISchedulerService @Inject constructor(
                 rawEnvelope = null,
             )
         } catch (e: UnsatisfiedLinkError) {
-            Log.w(TAG, "JNA UnsatisfiedLinkError: ${e.message}")
+            // 用 System.err 而非 android.util.Log:unit test 不 mock Log,后者会抛 Stub! RuntimeException
+            System.err.println("[$TAG] JNA UnsatisfiedLinkError: ${e.message}")
             TriggerResult(
                 ok = false,
                 reason = "鸿元 SDK 未加载(emulator 上需先确保 hongyuan-sdk.aar 注入)",
                 rawEnvelope = null,
             )
         } catch (e: Throwable) {
-            Log.e(TAG, "triggerOnDemand failed", e)
+            System.err.println("[$TAG] triggerOnDemand failed: ${e.message}")
+            e.printStackTrace()
             TriggerResult(
                 ok = false,
                 reason = e.message ?: e.javaClass.simpleName,
@@ -81,10 +82,11 @@ class RSISchedulerService @Inject constructor(
                     rawEnvelope = null,
                 )
             } catch (e: UnsatisfiedLinkError) {
-                Log.w(TAG, "JNA UnsatisfiedLinkError: ${e.message}")
+                System.err.println("[$TAG] JNA UnsatisfiedLinkError: ${e.message}")
                 TriggerResult(false, "鸿元 SDK 未加载", null)
             } catch (e: Throwable) {
-                Log.e(TAG, "triggerOnFeedback failed", e)
+                System.err.println("[$TAG] triggerOnFeedback failed: ${e.message}")
+                e.printStackTrace()
                 TriggerResult(false, e.message ?: e.javaClass.simpleName, null)
             }
         }
