@@ -20,6 +20,8 @@
 
 package com.muse.inference
 
+import com.hongyuan.sdk.v45.DefaultPrivacyLevelEstimator
+import com.hongyuan.sdk.v45.PrivacyLevelEstimator
 import com.muse.protocol.PersonaType
 import com.muse.protocol.hongyuan.ComplexityLevel
 import com.muse.protocol.hongyuan.DualModelDecision
@@ -88,7 +90,7 @@ class InferenceRouterDualModelAdapter(
      * 鸿元 personaJson 是完整描述,Muse 端简化:仅提取 personaType 字段。
      * 解析失败 fallback 到 MASTER(中性)。
      */
-    private fun parsePersonaType(personaJson: String): PersonaType {
+    internal fun parsePersonaType(personaJson: String): PersonaType {
         // 简化解析:直接 grep "personaType":"X" 模式
         val regex = Regex(""""personaType"\s*:\s*"([A-Z]+)"""")
         val match = regex.find(personaJson)
@@ -97,25 +99,8 @@ class InferenceRouterDualModelAdapter(
     }
 }
 
-/**
- * 隐私等级估算接口(可注入,Muse 端业务策略)
- */
-fun interface PrivacyLevelEstimator {
-    fun estimate(query: DualModelQuery, personaType: PersonaType): Int
-}
-
-/**
- * 默认隐私等级估算:固定返回 1 中性值)
- *
- * 生产环境可注入 PersonaType-based estimator:
- *   MASTER/WORK/LIFE → 1
- *   PRIVATE → 3
- */
-object DefaultPrivacyLevelEstimator : PrivacyLevelEstimator {
-    override fun estimate(query: DualModelQuery, personaType: PersonaType): Int {
-        return when (personaType) {
-            PersonaType.PRIVATE -> 3
-            else -> 1
-        }
-    }
-}
+// v45.29 Sprint 26:`PrivacyLevelEstimator` + `DefaultPrivacyLevelEstimator` 已搬到
+// `com.hongyuan.sdk.v45`(JnaHongyuanDualModelClient 现在直接消费 estimator)。
+// 此处保留 type alias 便于向后兼容老 import path,新代码请直接 import hongyuan package。
+typealias PrivacyLevelEstimator = com.hongyuan.sdk.v45.PrivacyLevelEstimator
+typealias DefaultPrivacyLevelEstimator = com.hongyuan.sdk.v45.DefaultPrivacyLevelEstimator

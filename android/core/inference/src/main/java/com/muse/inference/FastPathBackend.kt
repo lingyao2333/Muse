@@ -1,0 +1,169 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (c) 2026 Muse (灵犀) Project
+//
+// FastPathBackend — 鸿元 HybridDispatcher 调度入口(Muse 端薄壳)
+//
+// Phase M redesign 目标:
+//   1. 拼 prompt(纯字符串,无业务逻辑)
+//   2. 调 MuseHybridDispatcher(短期 Muse 端;长期鸿元 GAP-1 上线后由 SDK 内置调度)
+//   3. dispatcher 走 cache → local → remote 三 provider 自动降级
+//
+// 短期 vs 长期:
+//   - 短期(本 PR): FastPathBackend 仍 hardcode memory fetch + write-back
+//   - 长期(鸿元 v45.3+ GAP-2/3): FastPathBackend 删 Room 调用,只调 dispatch()
+//                  鸿元 core/memory/MemoryRetrieveByQuery 自动接管
+//
+// 法规硬规则(注入 system prompt):
+//   1. 输出仅供个人使用,不代表真人观点
+//   2. 不提供医疗/法律/心理咨询专业结论
+//   3. 不涉及未成年人色情/暴力/毒品
+//   4. 自杀/自残关键词 → 推 010-82951332 心理热线
+//   5. 每条回复必须带"由 AI 生成"水印
+//
+// 详细 C-ABI 缺口见 docs/Hongyuan-CABI-gaps.md
+
+package com.muse.inference
+
+import com.muse.memory.repo.MemoryRepository
+import com.muse.protocol.HybridResponse
+import com.muse.protocol.MemoryItem
+import com.muse.protocol.PersonaType
+import com.muse.protocol.hongyuan.HybridRequest
+import javax.inject.Inject
+import javax.inject.Singleton
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+@Singleton
+class FastPathBackend @Inject constructor(
+    private val memoryRepository: MemoryRepository,
+    private val museHybridDispatcher: MuseHybridDispatcher,
+) : InferenceBackend {
+
+    override val path: InferencePath = InferencePath.FAST_PATH
+
+    /**
+     * 是否可用:
+     * - 短期:cache + local 任一可用
+     * - 长期:鸿元 dispatcher 整体可用
+     */
+    override val isAvailable: Boolean = true
+
+    override suspend fun infer(request: InferenceRequest): InferenceResponse {
+        val start = System.currentTimeMillis()
+
+        // 1. 取 top-N 记忆(显著度 ≥ 0.3)
+        // GAP-3:等鸿元 v45.3+ 暴露 HongyuanSDK_MemoryRetrieveByQuery C-ABI 后,
+        // 这里改为只拼 query,Muse 端的 Room 查询删除,鸿元 multi_retriever.go
+        // 自动接管向量 + 图 + BM25 + RRF 融合 + 反投毒检查。
+        // 详见 docs/Hongyuan-CABI-gaps.md §缺口 3 + §缺口 7。
+        // Workaround grep 锚点: `GAP-3` 出现于此。
+        val memoryContext = withContext(Dispatchers.IO) {
+            memoryRepository.getTopBySalience(
+                personaId = personaKey(request.personaType),
+                minSalience = 0.3f,
+                limit = 5,
+            )
+        }
+
+        // 2. 拼 prompt(含法规硬规则 + 用户上下文 + 记忆)
+        val prompt = buildPrompt(request, memoryContext)
+
+        // 3. 调 MuseHybridDispatcher(短期 Muse 端;长期 = 鸿元 SDK)
+        val hybridRequest = HybridRequest(
+            prefix = "muse:fastpath",
+            prompt = prompt,
+            mode = HybridMode.OFFLINE_FIRST.value,
+            personaId = personaKey(request.personaType),
+        )
+
+        val dispatchResult: HybridResponse? = withContext(Dispatchers.IO) {
+            museHybridDispatcher.dispatch(hybridRequest)
+        }
+        if (dispatchResult == null) {
+            throw IllegalStateException(
+                "MuseHybridDispatcher 全部 provider miss: " +
+                        "cache=${museHybridDispatcher.status().cacheAvailable}, " +
+                        "local=${museHybridDispatcher.status().localAvailable}, " +
+                        "remote=${museHybridDispatcher.status().remoteAvailable}"
+            )
+        }
+        val content: String = (dispatchResult as HybridResponse.Success).output
+        val responseSource: String = (dispatchResult as HybridResponse.Success).source
+
+        // 4. 短期:Muse 端自动写入对话记忆(等鸿元 GAP-2 MemoryStoreEntry C-ABI 上线后删除)
+        val memoryKey = "persona:${request.personaType.name}:user.message.${System.currentTimeMillis()}"
+        withContext(Dispatchers.IO) {
+            runCatching {
+                memoryRepository.store(
+                    personaId = personaKey(request.personaType),
+                    key = memoryKey,
+                    value = "${request.input} → $content",
+                    salience = 0.5f,
+                    provenance = "fast_path",
+                )
+            }
+        }
+
+        return InferenceResponse(
+            path = path,
+            content = content,
+            tokensUsed = estimateTokens(prompt) + estimateTokens(content),
+            inferenceTimeMs = System.currentTimeMillis() - start,
+            memoryKeysWritten = listOf(memoryKey),
+            source = responseSource,  // "local" / "cache" / "remote" / "hybrid"
+        )
+    }
+
+    /**
+     * 拼装 prompt
+     *
+     * 包含 5 段:
+     * 1. 法规硬规则(不可变)
+     * 2. AI 标识(法规 R5)
+     * 3. 角色
+     * 4. 记忆上下文
+     * 5. 用户输入
+     */
+    private fun buildPrompt(
+        request: InferenceRequest,
+        memoryContext: List<MemoryItem>,
+    ): String = buildString {
+        // 1. 法规硬规则(不可变)
+        appendLine("# 灵犀 Muse · 你的 AI 第二大脑")
+        appendLine()
+        appendLine("## 法规合规硬规则(不可变)")
+        appendLine("1. 所有回复代表 Muse,不是真人。")
+        appendLine("2. 不提供医疗诊断、法律意见、心理咨询专业结论。")
+        appendLine("3. 不涉及未成年人色情、暴力、毒品。")
+        appendLine("4. 自杀/自残关键词 → 推 010-82951332 心理热线。")
+        appendLine("5. 每条回复必须带\"由 AI 生成\"标识。")
+        appendLine()
+
+        // 2. 角色
+        appendLine("## 角色")
+        appendLine("Persona: ${request.personaType.name}")
+        appendLine()
+
+        // 3. 记忆上下文
+        if (memoryContext.isNotEmpty()) {
+            appendLine("## 记忆上下文")
+            memoryContext.forEach { item ->
+                appendLine("- [${item.salience}] ${item.key} = ${item.value}")
+            }
+            appendLine()
+        }
+
+        // 4. 用户输入
+        appendLine("## 用户输入")
+        appendLine(request.input)
+    }
+
+    private fun personaKey(type: PersonaType): String = "persona-${type.name}"
+
+    private fun estimateTokens(text: String): Int {
+        val chinese = text.count { it.code in 0x4E00..0x9FFF }
+        val other = text.length - chinese
+        return (chinese / 1.5).toInt() + (other / 4)
+    }
+}

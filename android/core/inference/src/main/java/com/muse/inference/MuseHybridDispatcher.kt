@@ -1,0 +1,148 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (c) 2026 Muse (灵犀) Project
+//
+// MuseHybridDispatcher — Muse 端 HybridProvider 调度器
+//
+// 设计决策(v45.29 Sprint 26 澄清):
+//   本类**不是**鸿元 GAP-1 `RegisterHybridDispatcher` C-ABI 的 Muse 端 wrap。
+//   而是 Muse 端**有意独立实装**的 dispatcher,原因如下:
+//
+//   1. **鸿元 GAP-1 dispatcher 是 Go-side 单进程**:`HongyuanSDK_RegisterHybridDispatcher`
+//      注册的 HybridDispatcher 在鸿元 sdkshared 内的 goroutine 跑,
+//      `HongyuanSDK_HybridComplete` 实际是 `d.Dispatch(...)` 内部调用,
+//      **不会**回调到 Muse Kotlin providers。
+//
+//   2. **SOP §3.3 明确"3-path routing由 Muse InferenceRouter 保留"**:
+//      fast_path / orchestration / cloud 三路降级由 Muse `InferenceRouter.fallback()`
+//      管理,不在鸿元 dispatcher 层。
+//
+//   3. **MuseCacheProvider / MuseLocalProvider / MuseRemoteProvider 是 Muse 端业务**:
+//      cache 用 Room MemoryItem Top-K、local 用 MuseLocalProvider(未来 llama.cpp)、
+//      remote 用 MuseCloud HTTP — 都是 Muse 业务逻辑,无法直接暴露给鸿元 Go-side dispatcher。
+//
+// 因此本类保持 Muse 自实现,与 GAP-1 C-ABI(在 `HongyuanV45Native.kt` 中保留声明
+// 以满足黄金契约面 70 export 完整,但 Muse 端**不实际调用**)。
+//
+// 调度模式(对齐鸿元 HybridMode 0-4):
+//   Auto(0):     cache → local → remote(默认智能降级)
+//   Online(1):   cache → remote only(强制云端)
+//   Offline(2):  cache → local only(强制本地,禁云)
+//   OfflineFirst(3): local → remote(本地优先,降级 cache → remote)
+//   OnlineFirst(4): remote → local(云端优先,降级 cache → local)
+//
+// 详细 SOP 见 docs/Muse-鸿元-双向联调-CABI-SOP.md §3.3。
+
+package com.muse.inference
+
+import com.muse.cache.MuseCacheProvider
+import com.muse.local.MuseLocalProvider
+import com.muse.protocol.HybridResponse
+import com.muse.protocol.hongyuan.HongyuanHybridProvider
+import com.muse.protocol.hongyuan.HybridRequest
+import com.muse.remote.MuseRemoteProvider
+import javax.inject.Inject
+import javax.inject.Singleton
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
+
+/**
+ * Muse 端 HybridDispatcher
+ *
+ * 持有三个 provider + HybridMode 调度逻辑
+ *
+ * 短期:Muse 内部调度(本类)
+ * 长期:等鸿元 GAP-1 上线 → 改注入到鸿元 SDK HybridDispatcher,本类变成薄壳
+ */
+@Singleton
+class MuseHybridDispatcher @Inject constructor(
+    private val cacheProvider: MuseCacheProvider,
+    private val localProvider: MuseLocalProvider,
+    private val remoteProvider: MuseRemoteProvider,
+) {
+    /**
+     * 同步调度入口
+     *
+     * @param mode 0=Auto / 1=Online / 2=Offline / 3=OfflineFirst / 4=OnlineFirst
+     * @return 第一个 provider 返回的 HybridResponse(null = 都 miss/error)
+     */
+    suspend fun dispatch(request: HybridRequest): HybridResponse? {
+        val order = providerOrder(request.mode)
+        var lastError: Throwable? = null
+
+        for (provider in order) {
+            if (!provider.available()) continue
+
+            val response = try {
+                provider.complete(request)
+            } catch (e: Throwable) {
+                lastError = e
+                null
+            }
+            if (response != null) {
+                return response
+            }
+        }
+
+        if (lastError != null) {
+            // 上层(FastPathBackend)捕获并决策降级
+            throw lastError
+        }
+        return null
+    }
+
+    /**
+     * 流式调度(短期 Muse 端走 local 同步路径模拟,等 GAP-1 + streaming C-ABI)
+     */
+    fun dispatchStream(request: HybridRequest): Flow<String> = flow {
+        val resp: HybridResponse? = dispatch(request)
+        if (resp == null) return@flow
+        emit((resp as HybridResponse.Success).output)
+    }
+
+    /**
+     * 根据 HybridMode 决定 provider 顺序
+     */
+    private fun providerOrder(mode: Int): List<HongyuanHybridProvider> = when (mode) {
+        HybridMode.AUTO.value -> listOf(cacheProvider, localProvider, remoteProvider)
+        HybridMode.ONLINE.value -> listOf(cacheProvider, remoteProvider)
+        HybridMode.OFFLINE.value -> listOf(cacheProvider, localProvider)
+        HybridMode.OFFLINE_FIRST.value -> listOf(cacheProvider, localProvider, remoteProvider)
+        HybridMode.ONLINE_FIRST.value -> listOf(cacheProvider, remoteProvider, localProvider)
+        else -> listOf(cacheProvider, localProvider, remoteProvider)
+    }
+
+    /**
+     * 当前 dispatcher 状态(UI 显示用)
+     */
+    fun status(): DispatcherStatus = DispatcherStatus(
+        cacheAvailable = cacheProvider.available(),
+        cacheName = cacheProvider.name(),
+        localAvailable = localProvider.available(),
+        localName = localProvider.name(),
+        remoteAvailable = remoteProvider.available(),
+        remoteName = remoteProvider.name(),
+    )
+}
+
+/**
+ * HybridMode 枚举(对齐鸿元 `sdkshared/hybrid.go`)
+ */
+enum class HybridMode(val value: Int) {
+    AUTO(0),
+    ONLINE(1),
+    OFFLINE(2),
+    OFFLINE_FIRST(3),
+    ONLINE_FIRST(4),
+}
+
+/**
+ * Dispatcher 状态(供 Settings → AI 推理 屏显示)
+ */
+data class DispatcherStatus(
+    val cacheAvailable: Boolean,
+    val cacheName: String,
+    val localAvailable: Boolean,
+    val localName: String,
+    val remoteAvailable: Boolean,
+    val remoteName: String,
+)
