@@ -1,0 +1,120 @@
+{
+  "$schema": "https://design-tokens.github.io/community-group/format/",
+  "$description": "Muse (灵犀) Design Tokens (W3C DTCG + Tokens Studio). Single source of truth: app/ui/theme/Color.kt. 手工 v0;v1 起可加 Gradle task 自动从 Color.kt 派生。",
+  "$extensions": {
+    "studio.tokens": {
+      "transforms": []
+    }
+  },
+  "color": {
+    "brand": {
+      "primary":   { "$type": "color", "$value": "#8B5CF6", "$description": "深空紫 / Deep-space purple (T40 light, T80 dark)" },
+      "secondary": { "$type": "color", "$value": "#06B6D4", "$description": "科技青 / Tech cyan (T40 light, cyan-300 dark)" },
+      "tertiary":  { "$type": "color", "$value": "#EC4899", "$description": "情感粉 / Neon pink accent" },
+      "error":     { "$type": "color", "$value": "#EF4444", "$description": "Tailwind red-500 / Locked state" }
+    },
+    "light": {
+      "primary":                  { "$type": "color", "$value": "#6D28D9" },
+      "onPrimary":                { "$type": "color", "$value": "#FFFFFF" },
+      "primaryContainer":         { "$type": "color", "$value": "#E9D5FF" },
+      "onPrimaryContainer":       { "$type": "color", "$value": "#2E1065" },
+      "inversePrimary":           { "$type": "color", "$value": "#D0BCFF" },
+      "secondary":                { "$type": "color", "$value": "#0891B2" },
+      "onSecondary":              { "$type": "color", "$value": "#FFFFFF" },
+      "secondaryContainer":       { "$type": "color", "$value": "#CFFAFE" },
+      "onSecondaryContainer":     { "$type": "color", "$value": "#083344" },
+      "tertiary":                 { "$type": "color", "$value": "#BE185D" },
+      "onTertiary":               { "$type": "color", "$value": "#FFFFFF" },
+      "tertiaryContainer":        { "$type": "color", "$value": "#FCE7F3" },
+      "onTertiaryContainer":      { "$type": "color", "$value": "#500724" },
+      "background":               { "$type": "color", "$value": "#FDFCFF" },
+      "onBackground":             { "$type": "color", "$value": "#1C1B1F" },
+      "surface":                  { "$type": "color", "$value": "#FDFCFF" },
+      "onSurface":                { "$type": "color", "$value": "#1C1B1F" },
+      "surfaceVariant":           { "$type": "color", "$value": "#E7E0EC" },
+      "onSurfaceVariant":         { "$type": "color", "$value": "#49454F" },
+      "surfaceTint":              { "$type": "color", "$value": "#6D28D9" },
+      "inverseSurface":           { "$type": "color", "$value": "#313033" },
+      "inverseOnSurface":         { "$type": "color", "$value": "#F4EFF4" },
+      "error":                    { "$type": "color", "$value": "#B91C1C" },
+      "onError":                  { "$type": "color", "$value": "#FFFFFF" },
+      "errorContainer":           { "$type": "color", "$value": "#FEE2E2" },
+      "onErrorContainer":         { "$type": "color", "$value": "#7F1D1D" },
+      "outline":                  { "$type": "color", "$value": "#79747E" },
+      "outlineVariant":           { "$type": "color", "$value": "#CAC4D0" },
+      "scrim":                    { "$type": "color", "$value": "#000000" },
+      "surfaceBright":            { "$type": "color", "$value": "#FDFCFF" },
+      "surfaceDim":               { "$type": "color", "$value": "#DED8E1" },
+      "surfaceContainerLowest":   { "$type": "color", "$value": "#FFFFFF" },
+      "surfaceContainerLow":      { "$type": "color", "$value": "#F7F2FA" },
+      "surfaceContainer":         { "$type": "color", "$value": "#F3EDF7" },
+      "surfaceContainerHigh":     { "$type": "color", "$value": "#EDE7F1" },
+      "surfaceContainerHighest":  { "$type": "color", "$value": "#E7E1EC" }
+    },
+    "dark": {
+      "primary":                  { "$type": "color", "$value": "#D0BCFF" },
+      "onPrimary":                { "$type": "color", "$value": "#381E72" },
+      "primaryContainer":         { "$type": "color", "$value": "#4F378B" },
+      "onPrimaryContainer":       { "$type": "color", "$value": "#EADDFF" },
+      "inversePrimary":           { "$type": "color", "$value": "#6D28D9" },
+      "secondary":                { "$type": "color", "$value": "#67E8F9" },
+      "onSecondary":              { "$type": "color", "$value": "#083344" },
+      "secondaryContainer":       { "$type": "color", "$value": "#155E75" },
+      "onSecondaryContainer":     { "$type": "color", "$value": "#CFFAFE" },
+      "tertiary":                 { "$type": "color", "$value": "#F9A8D4" },
+      "onTertiary":               { "$type": "color", "$value": "#500724" },
+      "tertiaryContainer":        { "$type": "color", "$value": "#831843" },
+      "onTertiaryContainer":      { "$type": "color", "$value": "#FCE7F3" },
+      "background":               { "$type": "color", "$value": "#141218" },
+      "onBackground":             { "$type": "color", "$value": "#E6E1E5" },
+      "surface":                  { "$type": "color", "$value": "#141218" },
+      "onSurface":                { "$type": "color", "$value": "#E6E1E5" },
+      "surfaceVariant":           { "$type": "color", "$value": "#49454F" },
+      "onSurfaceVariant":         { "$type": "color", "$value": "#CAC4D0" },
+      "surfaceTint":              { "$type": "color", "$value": "#D0BCFF" },
+      "inverseSurface":           { "$type": "color", "$value": "#E6E1E5" },
+      "inverseOnSurface":         { "$type": "color", "$value": "#313033" },
+      "error":                    { "$type": "color", "$value": "#FCA5A5" },
+      "onError":                  { "$type": "color", "$value": "#7F1D1D" },
+      "errorContainer":           { "$type": "color", "$value": "#991B1B" },
+      "onErrorContainer":         { "$type": "color", "$value": "#FEE2E2" },
+      "outline":                  { "$type": "color", "$value": "#938F99" },
+      "outlineVariant":           { "$type": "color", "$value": "#49454F" },
+      "scrim":                    { "$type": "color", "$value": "#000000" },
+      "surfaceBright":            { "$type": "color", "$value": "#3B383E" },
+      "surfaceDim":               { "$type": "color", "$value": "#141218" },
+      "surfaceContainerLowest":   { "$type": "color", "$value": "#0F0D13" },
+      "surfaceContainerLow":      { "$type": "color", "$value": "#1C1B1F" },
+      "surfaceContainer":         { "$type": "color", "$value": "#201F23" },
+      "surfaceContainerHigh":     { "$type": "color", "$value": "#2B292D" },
+      "surfaceContainerHighest":  { "$type": "color", "$value": "#36343B" }
+    }
+  },
+  "radius": {
+    "xs":         { "$type": "dimension", "$value": "4dp" },
+    "sm":         { "$type": "dimension", "$value": "8dp" },
+    "md":         { "$type": "dimension", "$value": "12dp" },
+    "lg":         { "$type": "dimension", "$value": "16dp" },
+    "xl":         { "$type": "dimension", "$value": "18dp" },
+    "xxl":        { "$type": "dimension", "$value": "24dp" }
+  },
+  "spacing": {
+    "xs": { "$type": "dimension", "$value": "4dp",  "$description": "内嵌微调" },
+    "sm": { "$type": "dimension", "$value": "8dp",  "$description": "组件内边距" },
+    "md": { "$type": "dimension", "$value": "16dp", "$description": "卡片内边距" },
+    "lg": { "$type": "dimension", "$value": "24dp", "$description": "屏幕侧边距" },
+    "xl": { "$type": "dimension", "$value": "32dp", "$description": "大块间距" }
+  },
+  "elevation": {
+    "level0": { "$type": "dimension", "$value": "0dp"  },
+    "level1": { "$type": "dimension", "$value": "1dp"  },
+    "level2": { "$type": "dimension", "$value": "3dp"  },
+    "level3": { "$type": "dimension", "$value": "6dp"  },
+    "level4": { "$type": "dimension", "$value": "8dp"  },
+    "level5": { "$type": "dimension", "$value": "12dp" }
+  },
+  "neonGlow": {
+    "blurRadius":   { "$type": "dimension", "$value": "20dp", "$description": "default Modifier.neonGlow 模糊半径" },
+    "spreadRadius": { "$type": "dimension", "$value": "0dp",  "$description": "default 扩散半径" }
+  }
+}

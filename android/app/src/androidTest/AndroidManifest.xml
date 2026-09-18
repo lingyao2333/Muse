@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <!-- HiltAndroidTest 需要这个权限调真 server(2026-09-10 验证 Client 100% 闭环) -->
+    <uses-permission android:name="android.permission.INTERNET" />
+
+    <application>
+        <activity
+            android:name="com.muse.app.TestHiltActivity"
+            android:exported="true"
+            android:theme="@android:style/Theme.NoTitleBar" />
+    </application>
+
+    <!--
+      强制 instrumentation 跑在 test APK 同进程 com.muse.app.test(而非默认 com.muse.app)
+      否则 instrumentation 在主 app process,启动 test APK Activity 会触发 AMS
+      "Intent in process X resolved to different process Y" 跨进程校验失败。
+    -->
+    <instrumentation
+        android:name="com.muse.app.HiltTestRunner"
+        android:targetPackage="com.muse.app.test"
+        android:process="com.muse.app.test"
+        tools:node="replace" />
+</manifest>

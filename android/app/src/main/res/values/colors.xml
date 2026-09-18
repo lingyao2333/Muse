@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Muse 主色调:深空蓝紫(灵感取自"心有灵犀一点通"的夜色意境) -->
+    <color name="muse_primary">#5E35B1</color>
+    <color name="muse_on_primary">#FFFFFF</color>
+    <color name="muse_primary_container">#EADDFF</color>
+    <color name="muse_on_primary_container">#21005D</color>
+
+    <color name="muse_secondary">#625B71</color>
+    <color name="muse_on_secondary">#FFFFFF</color>
+
+    <color name="muse_tertiary">#7D5260</color>
+    <color name="muse_on_tertiary">#FFFFFF</color>
+
+    <color name="muse_error">#B3261E</color>
+    <color name="muse_on_error">#FFFFFF</color>
+
+    <color name="muse_background">#FFFBFE</color>
+    <color name="muse_on_background">#1C1B1F</color>
+    <color name="muse_surface">#FFFBFE</color>
+    <color name="muse_on_surface">#1C1B1F</color>
+
+    <color name="muse_outline">#79747E</color>
+</resources>

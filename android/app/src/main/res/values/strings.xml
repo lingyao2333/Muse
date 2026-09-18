@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">灵犀 Muse</string>
+    <string name="m1_loading">基座加载中…</string>
+    <string name="m1_loaded_format">基座 version: %1$s</string>
+    <string name="m1_loaded_subtitle">M1 安卓骨架已就绪 ✓</string>
+</resources>

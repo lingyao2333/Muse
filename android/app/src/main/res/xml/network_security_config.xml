@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+    <!-- E 步: HTTPS + 自签名 CA
+         Android 14+ 默认禁止明文 HTTP;
+         我们用自签名 CA 验签,所以只 trust 这个 CA,不走系统 CA 池。
+         M5+ 切 Let's Encrypt 后,改用 system 信任即可。 -->
+    <base-config cleartextTrafficPermitted="false">
+        <trust-anchors>
+            <!-- MuseCloud 自签名 CA(从服务端 /etc/muse-cloud/ca.crt 下载,见 res/raw/muse_cloud_ca.crt) -->
+            <certificates src="@raw/muse_cloud_ca"/>
+            <!-- 系统 CA 池(默认)— Let me Encrypt 上线后只用这行 -->
+            <!-- <certificates src="system"/> -->
+        </trust-anchors>
+    </base-config>
+</network-security-config>

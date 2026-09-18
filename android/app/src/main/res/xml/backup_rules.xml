@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Pre-Android 12 全量备份规则(<= Android 11)。
+  配合 manifest android:fullBackupContent="@xml/backup_rules" 使用,
+  与 data_extraction_rules.xml 语义一致:database/file 域全 exclude。
+  Android 12+ 优先使用 data_extraction_rules.xml。
+-->
+<full-backup-content>
+    <exclude domain="database" />
+    <exclude domain="file" />
+    <exclude domain="sharedpref" />
+    <exclude domain="external" />
+</full-backup-content>
