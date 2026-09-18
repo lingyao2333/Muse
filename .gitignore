@@ -54,6 +54,17 @@ harmonyos/oh_modules/
 harmonyos/.hvigor/
 harmonyos/local.properties
 
+# ===== Android NDK build 产物 (Sprint 27+ 加) =====
+**/.cxx/
+**/build/
+**/intermediates/
+**/outputs/
+# llama.cpp vendor 解压目录(用 tar.gz 替代)
+**/llama.cpp*/
+# Python cache
+__pycache__/
+*.pyc
+
 # ===== Desktop(待定栈,先占位) =====
 desktop/node_modules/
 desktop/target/

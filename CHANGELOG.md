@@ -6,6 +6,121 @@
 
 ## [Unreleased]
 
+### 🔧 v45.29 Sprint 26.5 — GAP-4/12/13/14 Muse 端对接 + GAP-1 注释澄清 (2026-09-15)
+
+**目标**:Sprint 26 联调盘点列的 4 项"已知保留问题"全部解决(GAP-1/4/12/13/14)。
+emulator 真 JNA 验证留 v45.30+(需 `.so` build artifact 流水线)。
+
+**核心改动**:
+
+| 文件 | 类型 | 改动 |
+|---|---|---|
+| `android/core/hongyuan/.../HongyuanV45Native.kt` | 扩 JNA | 加 5 个 C-ABI 绑定:`MemoryEvolve(handle, threshold)` / `MemoryReverseChainGet(handle, inputJSON)` / `MemoryAdaptiveRank(handle, inputJSON)` / `PredicateCacheConfigure(handle, configJSON)` / `PredicateCacheStats(handle)` |
+| `android/core/hongyuan/.../JnaHongyuanMemoryBackend.kt` | 重构 | `evolve()` 直接调 `HongyuanSDK_MemoryEvolve(handle, threshold)` 替代 fallback `storeEntry`;新增 4 方法实装 + 10+ JSON 镜像 data class(`ReverseChainRequestJson` / `AdaptiveRankRequestJson` / `PredicateCacheConfigJson` 等) |
+| `android/core/protocol/.../HongyuanMemoryBackend.kt` | 扩 interface + 加 data class | `HongyuanMemoryBackend` 加 4 方法:`reverseChainGet` / `adaptiveRank` / `configurePredicateCache` / `getPredicateCacheStats`;新增 8 data class(`ReverseChainRequest` / `ReverseChainResult` / `AdaptiveRankRequest` / `AdaptiveRankWeights` / `AdaptiveRankResult` / `PredicateCacheConfig` / `PredicateCacheStats` 等) |
+| `android/core/protocol/.../mock/InMemoryMockBackends.kt` | mock 扩 | `InMemoryMockMemoryBackend` 实装 4 新方法(简易启发式排序 + cache stats 字段) |
+| `android/core/inference/.../MuseHybridDispatcher.kt` | 注释澄清 | **GAP-1 误判修复**:本类不是 GAP-1 C-ABI 的 Muse wrap,而是 SOP §3.3 有意独立实装(3-path routing Muse 端保留 + 鸿元 GAP-1 dispatcher 是 Go-side 单进程不会回调 Muse providers)。详细设计决策写入类头注释 |
+
+**GAP-4 MemoryEvolve 实装要点**:
+
+- 签名 `(handle, threshold: int)` — **不是 JSON** 参;`threshold > 0` 走鸿元 `EvolutionLoop.reviewThreshold`,`<= 0` 走 default 100
+- 鸿元端返回 `core/memory.EvolveResult` JSON(Muse `EvolveResult` 字段不对齐)— 用 `parseToJsonElement` + `intOrNull` 提取 `total_changed` / `promoted` / `decayed` 填入 reason
+- 替代之前的 fallback `storeEntry` 重写逻辑(本来只是覆盖 importance/decay,与鸿元 EvolutionLoop 语义不同)
+
+**GAP-12 MemoryReverseChainGet 实装要点**:
+
+- 鸿元端 `reverse_chain.go` 0 行反投毒 — `sdkshared/memory_reverse_chain.go` 后置过滤 REJECTED
+- 输入 JSON `{start_id, max_depth, link_types[]}`;输出 `{start_id, max_depth, nodes[], cycle, stats}`
+- 节点字段 `via_link` 用 `<source>→<target>` 复合字符串(Sprint 3 GAP-8 改 schema 后 `MemoryLink` 无 ID 字段)
+
+**GAP-13 MemoryAdaptiveRank 实装要点**:
+
+- 鸿元端 `adaptive.go` 0 行反投毒 — `sdkshared/memory_adaptive.go` 前置过滤 REJECTED
+- 输入 JSON `{entries[5字段], now_unix_ms, top_k, weights{recency, frequency, importance}}`(权重负值拒绝)
+- 输出 `{results[{entry_id, score, rank}], stats{applied, poisoned_skipped, weights_normalized}}`
+
+**GAP-14 PredicateCache 实装要点**:
+
+- Configure 输入 `{capacity, ttl_seconds}` — 0 走 default(128 / 5min),负值 → `"error: validation failed"` 拒绝
+- Stats 无参 — 输出 7 字段 `{capacity, size, hits, misses, evictions, expirations, hit_rate}`
+
+**Pitfall 固化**(2 条):
+
+5. **GAP-1 误判**:`RegisterHybridDispatcher` 注册的 dispatcher 是 Go-side goroutine,`HybridComplete` 是 `d.Dispatch(...)` 内部调用,不会回调 Muse Kotlin providers。SOP §3.3 设计决策:Muse 端 3-path routing **有意独立实装**,不是 workaround
+6. **GAP-4 EvolveResult 字段不对齐**:鸿元 `core/memory.EvolveResult`(errors_analyzed / decayed / promoted / total_changed)与 Muse `EvolveResult`(entry: MemoryEntry + success + error)字段不重叠;Muse 端用 `parseToJsonElement` + 提取 + reason 字段拼接,避免扩 interface
+
+**测试**(新增 19 个单测):
+
+- `JnaHongyuanMemoryBackendV45Test` (11 用例)
+  - GAP-4 evolve:整数 threshold 解析 / updates.threshold 自定义 / null/error fallback / 错误前缀
+  - GAP-12 reverseChain:输入 JSON 字段对齐 / default max_depth=3 / error fallback
+  - GAP-13 adaptiveRank:5 字段 entry JSON / null weights 省略 / weights_normalized / validation 错误
+  - GAP-14a configurePredicateCache:capacity + ttl JSON / 负值拒绝
+  - GAP-14b getPredicateCacheStats:无参 / 7 字段 / error fallback
+- `HongyuanInterfaceContractTest` (+8 用例)
+  - ReverseChainRequest 默认值 / AdaptiveRankWeights 默认 0.4/0.3/0.3
+  - PredicateCacheConfig/Stats 默认值 + fail factory
+  - InMemoryMockMemoryBackend 实装 4 新方法集成测试
+
+**累计 sprint 单测**:`:core:hongyuan` 11 新 + `:core:protocol` 8 新 = **19 新单测**(Sprint 26 全部累计 27 + 19 = **46 新单测**)
+
+---
+
+### 🔧 v45.29 Sprint 26 — Muse 端 JNA 签名重构 (GAP-2/3/5 对齐鸿元 v45.29 实装) (2026-09-15)
+
+**目标**:`docs/Muse-鸿元-联调问题-2026-09-15.md` 联调盘点发现的 P0 问题 —
+`Muse:鸿元 JNA 签名漂移 + 返回字段错位 + snake_case 策略名映射错`。Sprint 26 把
+JNA 包装层从"8/11 参拆分"改成"单 JSON 参 + 字段对齐",同时完成 typo 修复 +
+MemoryEntry 字段扩。
+
+**核心改动**(纯 Muse 端,鸿元侧无变动):
+
+| 文件 | 类型 | 改动 |
+|---|---|---|
+| `android/core/hongyuan/.../HongyuanV45Native.kt` | 重构 | 4 个 C-ABI 函数签名改单 JSON 参:`GAP-1` `(handle, configJSON)` / `GAP-2` `(handle, entryJSON)` / `GAP-3` `(handle, queryJSON)` / `GAP-5` `(handle, inputJSON)`。删 `HongyuanHybridProviderFn` fun interface(GAP-1 改 JSON config 后不再用) |
+| `android/core/hongyuan/.../JnaHongyuanDualModelClient.kt` | 重构 | 输入 JSON `{input, mode, privacy_level}`;输出 9 字段镜像 `DualModelDecideResponseJson`(`should_delegate/strategy/confidence/reason/fallback_rule/fallback_chain/matched_rule/intent/mode`);strategy **snake_case 映射**(`local_first`/`local_only`/`cloud_first` → LOCAL_FIRST/OFFLINE_ONLY/REMOTE_FIRST),保留 PascalCase 灰度兼容;complexity 由 `mode` + `requiresTools` 派生;`PrivacyLevelEstimator` 从 `:core:inference` 搬到 `:core:hongyuan`(JNA 内部消费) |
+| `android/core/hongyuan/.../JnaHonyuanMemoryBackend.kt` → `JnaHongyuanMemoryBackend.kt` | rename + 重构 | **typo 修复**(Honyuan → Hongyuan);GAP-2 storeEntry 走完整 33 字段 GAP-7 schema JSON(自动过鸿元 schema validator + 反投毒 + namespace regex + importance clamp);GAP-3 retrieveByQuery 字段名对齐鸿元端(`entry_uuid` 替换 `entry_id`,删 `namespace`/`fromCache`,加 `score`/`rank`/`match_type`/`trust_status`);错误码翻译鸿元 `error: ...` 前缀 → `StoreResult.ERR_*` |
+| `android/core/hongyuan/.../HongyuanV45Factory.kt` | 重构 | V45Config.privacyEstimator 保留 `(DualModelQuery) -> Int` lambda(向后兼容),JNA 路径 adapter 到 `PrivacyLevelEstimator` interface;`JnaHonyuanMemoryBackend(native, config.handle)` → `JnaHongyuanMemoryBackend(...)` |
+| `android/core/protocol/.../HongyuanMemoryBackend.kt` | 扩字段 | `MemoryEntry` data class 加 `mimeType: String = "text/plain"`(GAP-11)/ `matchType: String = ""` / `score: Double = 0.0` / `rank: Int = 0`(GAP-3 retrieve);`init` regex `^[a-z]+:[A-Z]+:.+` → `^[a-z]+:[A-Za-z]+:.+` 对齐鸿元 v1.2 schema(允许 `memory:audit:*` 等小写 2nd segment);`score in 0.0..1.0` 校验 |
+| `android/core/hongyuan/.../MemoryEntryJson.kt` | 扩字段 | `MemoryEntryJson` 加 `mime_type` / `match_type` / `score` / `rank` 4 字段;`jsonToMemoryEntry` regex 同上更新 |
+| `android/core/inference/.../InferenceRouterDualModelAdapter.kt` | import 调整 | `PrivacyLevelEstimator` import 路径改 `com.hongyuan.sdk.v45.*`(JNA 内部已用);用 typealias 保持向后兼容 |
+
+**已知保留问题**(Sprint 26.5+ 修复):
+
+- ⚠️ **GAP-1 HybridDispatcher Muse 自实现未切到鸿元端**(`MuseHybridDispatcher.kt` 112 行 Muse 自实现,Sprint 25 G 项只切了 dual_model 路径,GAP-1 跳过)。**Sprint 26.5 已澄清注释 — 实际是 SOP §3.3 有意设计(3-path routing 由 Muse 端保留),不是 workaround**
+- ⚠️ **GAP-4 MemoryEvolve JNA 未绑**(`JnaHongyuanMemoryBackend.evolve()` 仍走 fallback `storeEntry` 重写)。**Sprint 26.5 已修复**
+- ⚠️ **GAP-12/13/14 (v45.24 Sprint 21) Muse 端未对接**(4 export dead code)。**Sprint 26.5 已修复**
+- ⚠️ **Emulator instrumentedTest 未跑**(需 `libhongyuan-sdk.so` artifact,Sprint 26.5 + `.so` 打包流水线)。**Sprint 26.5 留 v45.30+**(需要单独流水线)
+
+**Pitfall 固化**(4 条):
+
+1. **JNA C-ABI 签名漂移**:Muse 端早期(2026-09-11 前)按 v45.3 占位文档写多参 JNA;鸿元 v45.4 Sprint 1 GAP-5 改单 JSON 参;Muse 端一直没升级 → 17 单测全过但跑 mock,真 JNA 路径 90% dead code
+2. **Muse 端 JNA 字段镜像错**:privacyLevel/complexity 鸿元端根本不存在,Muse 端硬塞这两个字段 → JSON parse 失败 → fallback
+3. **strategy 字符串格式错位**:鸿元返 snake_case,Muse 端 mapStrategy 期望 PascalCase → 永远 fallback `HYBRID_AUTO`
+4. **`.so` build artifact 未本地生成**:emulator 端真 JNA 验证未跑 → JNA 代码改动后只能靠 JVM mock 单测,真实运行时错误没暴露
+
+**测试**(新增 23 个单测):
+
+- `JnaHongyuanDualModelClientTest` (12 用例)
+  - 输入 JSON 字段对齐(input / mode / privacy_level)
+  - 输出 JSON 9 字段对齐
+  - strategy 映射:`local_first` → LOCAL_FIRST / `local_only` → OFFLINE_ONLY / `cloud_first` → REMOTE_FIRST
+  - complexity 派生:conservative → SIMPLE / aggressive → COMPLEX / balanced + requiresTools → COMPLEX
+  - 异常 fallback:C-ABI null / cstring null / JSON parse 失败 / `error: ...` 前缀
+  - estimator 委托 / 灰度兼容 PascalCase
+- `JnaHongyuanMemoryBackendTest` (11 用例)
+  - storeEntry:JSON 字段对齐 / importance clamp / 4 类错误码翻译(namespace invalid / poisoned / store failed / handle invalid)
+  - retrieveByQuery:JSON 字段对齐 / 空数组 / 错误前缀 / C-ABI null / top_k 默认 5 / store + retrieve round-trip `entry_uuid` 字段名
+- `HongyuanInterfaceContractTest` (4 新用例)
+  - `MemoryEntry v45.29 default` 验证新字段默认值
+  - score out-of-range 拒绝
+  - retrieve result 字段填充
+  - regex v1.2 lowercase 2nd segment 接受
+
+**累计 sprint 单测**:`:core:hongyuan` 23 新 + `:core:protocol` 4 新 = **27 新单测**
+
+---
+
 ### 📚 H 项 — Muse ↔ 鸿元 C-ABI 双向联调 SOP v2.0 重写 (2026-09-15)
 
 **目标**:`docs/Muse-鸿元-双向联调-CABI-SOP.md` v1.0(2026-08,Sprint 1 时代,黄金契约 41 export + 11 GAP 待实装 + Muse 4 条硬编码规则)→ v2.0(对齐 v45.27 黄金契约面 70 export + 11 GAP 全部 C-ABI 化 + Sprint 25 G 项 handoff-tax Muse 端切换完成)。
