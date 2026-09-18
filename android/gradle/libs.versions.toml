@@ -1,0 +1,173 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright (c) 2026 Muse (灵犀) Project
+#
+# Muse Android 版本目录(集中管理所有依赖版本)
+
+[versions]
+# 构建工具
+agp = "8.7.3"
+kotlin = "2.0.21"
+ksp = "2.0.21-1.0.27"
+
+# AndroidX 核心
+core-ktx = "1.13.1"
+appcompat = "1.7.0"
+lifecycle-runtime-ktx = "2.8.7"
+lifecycle-viewmodel-compose = "2.8.7"
+lifecycle-process = "2.8.7"
+activity-compose = "1.9.3"
+
+# Compose
+compose-bom = "2024.12.01"
+
+# 依赖注入
+hilt = "2.52"
+hilt-navigation-compose = "1.2.0"
+
+# Navigation Compose(双 Tab 导航)
+navigation-compose = "2.8.5"
+
+# 序列化(Phase B 准备)
+kotlinx-serialization = "1.7.3"
+
+# 协程
+kotlinx-coroutines = "1.8.1"
+
+# 基座 JNA(消费 HongyuanSDK AAR)
+jna = "5.14.0"
+
+# Room + SQLCipher(Phase B 接入)
+room = "2.7.2"
+androidx-sqlite = "2.4.0"
+sqlcipher-android = "4.6.1"
+
+# M2-B.5 + M2-F 测试依赖
+robolectric = "4.14.1"
+mockk = "1.13.13"
+turbine = "1.1.0"
+
+# 测试
+junit = "4.13.2"
+androidx-junit = "1.2.1"
+espresso-core = "3.6.1"
+kotlinx-coroutines-test = "1.8.1"
+# I/C/D 步闭环验证(2026-09-10):Compose UI test + Hilt 测试
+hilt-android-testing = "2.51.1"
+truth = "1.4.4"
+androidx-test-ext-junit = "1.2.1"
+
+# M3 加密:AndroidX security-crypto + DataStore + Biometric
+androidx-security-crypto = "1.0.0"
+androidx-datastore = "1.1.1"
+androidx-biometric = "1.1.0"
+androidx-fragment-ktx = "1.8.5"
+
+# M4 信封加密:HTTP 客户端 + libsodium-jna 原语
+okhttp = "4.12.0"
+retrofit = "2.11.0"
+retrofit-kotlinx-serialization = "1.0.0"
+libsodium-jna = "1.0.6"
+
+# M4.5-A.4 WorkManager 调度后台 sync
+androidx-work = "2.9.1"
+androidx-hilt-work = "1.2.0"
+
+# M4.5-B 密码学:Argon2id KDF + BIP39 助记词
+argon2-jvm = "2.11"
+
+[libraries]
+# AndroidX 核心
+androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "core-ktx" }
+androidx-appcompat = { group = "androidx.appcompat", name = "appcompat", version.ref = "appcompat" }
+androidx-lifecycle-runtime-ktx = { group = "androidx.lifecycle", name = "lifecycle-runtime-ktx", version.ref = "lifecycle-runtime-ktx" }
+androidx-lifecycle-viewmodel-compose = { group = "androidx.lifecycle", name = "lifecycle-viewmodel-compose", version.ref = "lifecycle-viewmodel-compose" }
+androidx-lifecycle-process = { group = "androidx.lifecycle", name = "lifecycle-process", version.ref = "lifecycle-process" }
+androidx-activity-compose = { group = "androidx.activity", name = "activity-compose", version.ref = "activity-compose" }
+androidx-navigation-compose = { group = "androidx.navigation", name = "navigation-compose", version.ref = "navigation-compose" }
+
+# Compose BOM + 模块
+androidx-compose-bom = { group = "androidx.compose", name = "compose-bom", version.ref = "compose-bom" }
+androidx-compose-ui = { group = "androidx.compose.ui", name = "ui" }
+androidx-compose-ui-graphics = { group = "androidx.compose.ui", name = "ui-graphics" }
+androidx-compose-ui-tooling = { group = "androidx.compose.ui", name = "ui-tooling" }
+androidx-compose-ui-tooling-preview = { group = "androidx.compose.ui", name = "ui-tooling-preview" }
+androidx-compose-material3 = { group = "androidx.compose.material3", name = "material3" }
+androidx-compose-material-icons-extended = { group = "androidx.compose.material", name = "material-icons-extended" }
+
+# 依赖注入
+hilt-android = { group = "com.google.dagger", name = "hilt-android", version.ref = "hilt" }
+hilt-android-compiler = { group = "com.google.dagger", name = "hilt-android-compiler", version.ref = "hilt" }
+hilt-navigation-compose = { group = "androidx.hilt", name = "hilt-navigation-compose", version.ref = "hilt-navigation-compose" }
+
+# 序列化
+kotlinx-serialization-json = { group = "org.jetbrains.kotlinx", name = "kotlinx-serialization-json", version.ref = "kotlinx-serialization" }
+
+# 协程
+kotlinx-coroutines-android = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-android", version.ref = "kotlinx-coroutines" }
+
+# 基座
+jna-aar = { group = "net.java.dev.jna", name = "jna", version.ref = "jna" }
+# HongyuanSDK AAR 走本地 fileTree,不入版本目录
+
+# Room + SQLCipher
+androidx-room-runtime = { group = "androidx.room", name = "room-runtime", version.ref = "room" }
+androidx-room-ktx = { group = "androidx.room", name = "room-ktx", version.ref = "room" }
+androidx-room-compiler = { group = "androidx.room", name = "room-compiler", version.ref = "room" }
+androidx-room-testing = { group = "androidx.room", name = "room-testing", version.ref = "room" }
+androidx-sqlite = { group = "androidx.sqlite", name = "sqlite", version.ref = "androidx-sqlite" }
+androidx-sqlite-framework = { group = "androidx.sqlite", name = "sqlite-framework", version.ref = "androidx-sqlite" }
+sqlcipher-android = { group = "net.zetetic", name = "sqlcipher-android", version.ref = "sqlcipher-android" }
+
+# 测试
+robolectric = { group = "org.robolectric", name = "robolectric", version.ref = "robolectric" }
+mockk = { group = "io.mockk", name = "mockk", version.ref = "mockk" }
+mockk-android = { group = "io.mockk", name = "mockk-android", version.ref = "mockk" }
+turbine = { group = "app.cash.turbine", name = "turbine", version.ref = "turbine" }
+androidx-test-core = { group = "androidx.test", name = "core-ktx", version = "1.6.1" }
+androidx-compose-ui-test-junit4 = { group = "androidx.compose.ui", name = "ui-test-junit4" }
+androidx-compose-ui-test-manifest = { group = "androidx.compose.ui", name = "ui-test-manifest" }
+# I/C/D 步闭环验证(2026-09-10)
+hilt-android-testing = { group = "com.google.dagger", name = "hilt-android-testing", version.ref = "hilt-android-testing" }
+truth = { group = "com.google.truth", name = "truth", version.ref = "truth" }
+androidx-test-ext-junit = { group = "androidx.test.ext", name = "junit", version.ref = "androidx-test-ext-junit" }
+
+# 测试
+junit = { group = "junit", name = "junit", version.ref = "junit" }
+androidx-junit = { group = "androidx.test.ext", name = "junit", version.ref = "androidx-junit" }
+androidx-espresso-core = { group = "androidx.test.espresso", name = "espresso-core", version.ref = "espresso-core" }
+kotlinx-coroutines-test = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-test", version.ref = "kotlinx-coroutines-test" }
+
+# M3 加密
+androidx-security-crypto = { group = "androidx.security", name = "security-crypto", version.ref = "androidx-security-crypto" }
+androidx-datastore-preferences = { group = "androidx.datastore", name = "datastore-preferences", version.ref = "androidx-datastore" }
+androidx-biometric = { group = "androidx.biometric", name = "biometric", version.ref = "androidx-biometric" }
+androidx-fragment-ktx = { group = "androidx.fragment", name = "fragment-ktx", version.ref = "androidx-fragment-ktx" }
+
+# M4 信封加密:HTTP 客户端
+okhttp = { group = "com.squareup.okhttp3", name = "okhttp", version.ref = "okhttp" }
+okhttp-logging = { group = "com.squareup.okhttp3", name = "logging-interceptor", version.ref = "okhttp" }
+retrofit = { group = "com.squareup.retrofit2", name = "retrofit", version.ref = "retrofit" }
+retrofit-kotlinx-serialization-converter = { group = "com.jakewharton.retrofit", name = "retrofit2-kotlinx-serialization-converter", version.ref = "retrofit-kotlinx-serialization" }
+
+# M4 信封加密:libsodium KMP 桥(X25519 ECDH + HKDF-SHA256 + AES-256-GCM 原语)
+# 预编 AAR 内含 libnative-libsodium.so(arm64-v8a + x86_64),无需 NDK 自建
+# 见 https://github.com/ionspin/kotlin-multiplatform-libsodium
+
+# M4.5-A.4 WorkManager 调度后台 sync + Hilt 集成
+androidx-work-runtime-ktx = { group = "androidx.work", name = "work-runtime-ktx", version.ref = "androidx-work" }
+androidx-hilt-work = { group = "androidx.hilt", name = "hilt-work", version.ref = "androidx-hilt-work" }
+androidx-hilt-compiler = { group = "androidx.hilt", name = "hilt-compiler", version.ref = "androidx-hilt-work" }
+ionspin-sodium = { group = "io.ionspin.kotlin.crypto", name = "sodium", version = "0.9.5" }
+
+# M4.5-B 密码学:Argon2id 标准 PHC 字符串 hash/verify(与 MuseCloud Argon2id 互通)
+argon2-jvm = { group = "de.mkammerer", name = "argon2-jvm", version.ref = "argon2-jvm" }
+
+[plugins]
+android-application = { id = "com.android.application", version.ref = "agp" }
+android-library = { id = "com.android.library", version.ref = "agp" }
+kotlin-android = { id = "org.jetbrains.kotlin.android", version.ref = "kotlin" }
+kotlin-jvm = { id = "org.jetbrains.kotlin.jvm", version.ref = "kotlin" }
+kotlin-serialization = { id = "org.jetbrains.kotlin.plugin.serialization", version.ref = "kotlin" }
+compose-compiler = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
+ksp = { id = "com.google.devtools.ksp", version.ref = "ksp" }
+hilt = { id = "com.google.dagger.hilt.android", version.ref = "hilt" }

@@ -1,0 +1,107 @@
+# Muse Android CI
+# 触发: push to main / pull_request to main
+# 对应 ./gradlew :app:assembleDebug + :feature:*:test 等
+#
+# G 步(2026-09-10)初始化,后续可加 APK artifact 上传、Emulator instrumentation test 等
+
+name: android-ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+# 所有 Java 任务用 JDK 17(AGP 8.x 要求)
+env:
+  JAVA_HOME: /usr/lib/jvm/java-17-openjdk-amd64
+
+jobs:
+  # 主门禁:lint + build + unit test
+  main-gate:
+    name: main — lint + build + unit test
+    runs-on: ubuntu-latest
+    timeout-minutes: 45  # Gradle 首次拉依赖可能 10+ 分钟
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          api-level: '35'
+          build-tools-version: '35.0.0'
+
+      - name: Cache Gradle
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('**/*.gradle*', '**/gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: |
+            gradle-${{ runner.os }}-
+
+      # 国内镜像加速(参考 android/settings.gradle.kts)
+      - name: Init Gradle
+        run: |
+          mkdir -p ~/.gradle
+          echo "org.gradle.daemon=false" > ~/.gradle/gradle.properties
+          echo "org.gradle.jvmargs=-Xmx3g -XX:MaxMetaspaceSize=512m" >> ~/.gradle/gradle.properties
+
+      # 编译主 app + 运行所有模块单元测试
+      # Gradle 单一调用确保 :app:assembleDebug + 所有 :core:*:test + :feature:*:test 跑完
+      - name: Build + test
+        run: |
+          ./gradlew :app:assembleDebug --no-daemon --stacktrace 2>&1 | tee build.log
+          # 测试单独跑(assembleDebug 已经触发编译,test 更快)
+          ./gradlew testDebugUnitTest --no-daemon 2>&1 | tee test.log
+
+      - name: Upload build log on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-test-logs
+          path: |
+            build.log
+            test.log
+
+      # APK artifact 上传(release 时下载)
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: muse-debug-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 7
+
+  # Android Lint 单独跑(慢,作为补充 gate)
+  # 可选:M5+ 可加 emulator instrumentation test(instrumented test,需要 KVM)
+  android-lint:
+    name: android lint (debug)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          api-level: '35'
+      - uses: actions/cache@v4
+        with:
+          path: ~/.gradle/caches
+          key: gradle-lint-${{ runner.os }}-${{ hashFiles('**/*.gradle*') }}
+      - name: Run lint
+        run: ./gradlew :app:lintDebug --no-daemon
