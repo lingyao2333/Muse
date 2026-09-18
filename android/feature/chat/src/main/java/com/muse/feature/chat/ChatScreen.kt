@@ -1,0 +1,528 @@
+// SPDX-License-Identifier: Apache-2.0
+// Copyright (c) 2026 Muse (灵犀) Project
+//
+// ChatScreen — Product X 第四轮优化 (Screen #6 对话主屏)
+//
+// 业务逻辑保持 ChatViewModel 不变;UI 优化:
+//   - TopBar:大圆角圆形 persona avatar(紫青渐变填充)+ 加密锁图标 + 在线点
+//   - 消息流:日期分隔 chip + 用户右 / AI 左气泡(已 MuseChatBubble)
+//   - 输入栏:rounded 输入框 + model chip "Qwen3.8-27B" + 附件 icon + emoji icon + 紫青渐变 send
+//   - Drawer:左侧滑入,头部渐变 + 完整会话历史 + 设置入口
+//   - M3.5 锁定卡:MuseLockedCard 红 banner
+
+package com.muse.feature.chat
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AddReaction
+import androidx.compose.material.icons.outlined.AttachFile
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.Menu
+import androidx.compose.material.icons.outlined.MoreVert
+import androidx.compose.material.icons.outlined.People
+import androidx.compose.material.icons.outlined.Send
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DrawerValue
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalDrawerSheet
+import androidx.compose.material3.ModalNavigationDrawer
+import androidx.compose.material3.NavigationDrawerItem
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.fragment.app.FragmentActivity
+import androidx.hilt.navigation.compose.hiltViewModel
+import com.muse.designsystem.LockMode
+import com.muse.designsystem.MuseChatBubble
+import com.muse.designsystem.MuseLockedCard
+import com.muse.memory.crypto.PassphraseKeyWrapper
+import com.muse.protocol.MessageRole
+import kotlinx.coroutines.launch
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ChatScreen(
+    onOpenPersonaSwitch: () -> Unit = {},
+    onOpenAuth: () -> Unit = {},
+    viewModel: ChatViewModel = hiltViewModel(),
+) {
+    val personaState by viewModel.personaState.collectAsState()
+    val sessions by viewModel.sessions.collectAsState()
+    val messages by viewModel.messages.collectAsState()
+    val input by viewModel.input.collectAsState()
+    val isGenerating by viewModel.isGenerating.collectAsState()
+    val currentSessionId by viewModel.currentSessionId.collectAsState()
+    val error by viewModel.error.collectAsState()
+    val lastResponse by viewModel.lastResponse.collectAsState()
+    val isLocked by viewModel.isLocked.collectAsState()
+    val cryptoMode by viewModel.cryptoMode.collectAsState()
+    val context = androidx.compose.ui.platform.LocalContext.current
+
+    val listState = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+    val drawerState = androidx.compose.material3.rememberDrawerState(DrawerValue.Closed)
+
+    val activePersona = (personaState as? com.muse.persona.PersonaState.Active)?.persona
+    val personaName = activePersona?.name ?: "Muse"
+    val personaLetter = personaName.firstOrNull()?.toString() ?: "?"
+
+    LaunchedEffect(sessions) {
+        if (currentSessionId == null && sessions.isNotEmpty()) {
+            viewModel.switchSession(sessions.first().id)
+        }
+    }
+
+    LaunchedEffect(messages.size) {
+        if (messages.isNotEmpty()) listState.animateScrollToItem(messages.size - 1)
+    }
+
+    ModalNavigationDrawer(
+        drawerState = drawerState,
+        drawerContent = {
+            ModalDrawerSheet {
+                Column(modifier = Modifier.padding(20.dp)) {
+                    // 头部品牌区(渐变)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            modifier = Modifier
+                                .size(36.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    Brush.linearGradient(
+                                        listOf(
+                                            MaterialTheme.colorScheme.primary,
+                                            MaterialTheme.colorScheme.tertiary,
+                                        ),
+                                    ),
+                                ),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                Icons.Outlined.AutoAwesome,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onPrimary,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                        Spacer(Modifier.width(10.dp))
+                        Text(
+                            text = "Product X",
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
+                    Spacer(Modifier.height(20.dp))
+
+                    // 新建对话(渐变 pill)
+                    Surface(
+                        onClick = { viewModel.createNewSession() },
+                        shape = RoundedCornerShape(50),
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(vertical = 12.dp),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(
+                                Icons.Outlined.AutoAwesome,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onPrimary,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = "新建对话",
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                color = MaterialTheme.colorScheme.onPrimary,
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(16.dp))
+
+                    // 会话历史
+                    Text(
+                        text = "最近会话",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    sessions.forEach { session ->
+                        NavigationDrawerItem(
+                            label = { Text(session.title) },
+                            selected = session.id == currentSessionId,
+                            onClick = { viewModel.switchSession(session.id) },
+                        )
+                    }
+                    Spacer(Modifier.weight(1f))
+
+                    // 底部设置入口
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable { onOpenAuth() }
+                            .padding(vertical = 12.dp, horizontal = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            Icons.Outlined.Settings,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(Modifier.width(10.dp))
+                        Text(
+                            text = "设置",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+        },
+        gesturesEnabled = true,
+    ) {
+        Scaffold(
+            topBar = {
+                TopAppBar(
+                    title = {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            // 渐变圆形 persona avatar
+                            Box(
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        Brush.linearGradient(
+                                            listOf(
+                                                MaterialTheme.colorScheme.primary,
+                                                MaterialTheme.colorScheme.tertiary,
+                                            ),
+                                        ),
+                                    ),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = personaLetter,
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                    color = MaterialTheme.colorScheme.onPrimary,
+                                )
+                            }
+                            Spacer(Modifier.width(10.dp))
+                            Column {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        text = personaName,
+                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                    )
+                                    Spacer(Modifier.width(6.dp))
+                                    // 在线点(青色)
+                                    Box(
+                                        modifier = Modifier
+                                            .size(8.dp)
+                                            .clip(CircleShape)
+                                            .background(MaterialTheme.colorScheme.secondary),
+                                    )
+                                }
+                                Text(
+                                    text = "本地推理 · 端到端加密",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    },
+                    navigationIcon = {
+                        IconButton(onClick = { scope.launch { drawerState.open() } }) {
+                            Icon(Icons.Outlined.Menu, contentDescription = "会话列表")
+                        }
+                    },
+                    actions = {
+                        // 加密锁指示器
+                        Surface(
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f),
+                            modifier = Modifier.size(32.dp),
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Lock,
+                                    contentDescription = "加密",
+                                    tint = MaterialTheme.colorScheme.secondary,
+                                    modifier = Modifier.size(14.dp),
+                                )
+                            }
+                        }
+                        Spacer(Modifier.width(4.dp))
+                        IconButton(onClick = onOpenPersonaSwitch) {
+                            Icon(Icons.Outlined.People, contentDescription = "切换 Persona")
+                        }
+                    },
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = MaterialTheme.colorScheme.surface,
+                    ),
+                )
+            },
+            bottomBar = {
+                Column {
+                    if (isLocked) {
+                        MuseLockedCard(
+                            mode = when (cryptoMode) {
+                                PassphraseKeyWrapper.Mode.BIO -> LockMode.BIO
+                                PassphraseKeyWrapper.Mode.NOBIO -> LockMode.NOBIO
+                            },
+                            onUnlock = {
+                                scope.launch {
+                                    if (cryptoMode == PassphraseKeyWrapper.Mode.BIO) {
+                                        val activity = context as? FragmentActivity
+                                        if (activity != null) {
+                                            val verified = viewModel.biometricGateProvider.prompt(
+                                                activity = activity,
+                                                title = "解锁 Muse",
+                                                subtitle = "验证以恢复访问加密数据",
+                                            )
+                                            if (verified) viewModel.unlock()
+                                        }
+                                    } else {
+                                        viewModel.unlock()
+                                    }
+                                }
+                            },
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                        )
+                    }
+                    // 输入栏
+                    ChatInputBar(
+                        input = input,
+                        personaName = personaName,
+                        onInputChange = viewModel::onInputChange,
+                        isGenerating = isGenerating,
+                        isLocked = isLocked,
+                        onSend = viewModel::sendMessage,
+                    )
+                }
+            },
+            containerColor = MaterialTheme.colorScheme.background,
+        ) { padding ->
+            LazyColumn(
+                state = listState,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(padding),
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                // 顶部日期分隔
+                item {
+                    Box(
+                        modifier = Modifier.fillMaxWidth(),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = MaterialTheme.colorScheme.surfaceContainer,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                        ) {
+                            Text(
+                                text = "今天",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                            )
+                        }
+                    }
+                }
+                items(messages, key = { it.id }) { msg ->
+                    MuseChatBubble(
+                        text = msg.content,
+                        isUser = msg.role == MessageRole.USER,
+                        source = msg.inferencePath?.takeIf { it.isNotBlank() },
+                    )
+                }
+            }
+        }
+    }
+
+    error?.let { msg ->
+        AlertDialog(
+            onDismissRequest = viewModel::dismissError,
+            title = { Text("错误") },
+            text = { Text(msg) },
+            confirmButton = { TextButton(onClick = viewModel::dismissError) { Text("好") } },
+        )
+    }
+}
+
+@Composable
+private fun ChatInputBar(
+    input: String,
+    personaName: String,
+    onInputChange: (String) -> Unit,
+    isGenerating: Boolean,
+    isLocked: Boolean,
+    onSend: () -> Unit,
+) {
+    Surface(
+        color = MaterialTheme.colorScheme.surface,
+        tonalElevation = 3.dp,
+        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+        ) {
+            // 顶部 model chip + 计数
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.6f),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(6.dp)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.secondary),
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = "Qwen3.8-27B · 本地",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        )
+                    }
+                }
+                Text(
+                    text = "${input.length} / 4096",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Spacer(Modifier.height(8.dp))
+
+            // 输入行
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IconButton(onClick = { /* TODO: 附件 */ }) {
+                    Icon(
+                        imageVector = Icons.Outlined.AttachFile,
+                        contentDescription = "附件",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                OutlinedTextField(
+                    value = input,
+                    onValueChange = onInputChange,
+                    placeholder = {
+                        Text(
+                            if (isLocked) "🔒 已锁定 — 点上方解锁"
+                            else "与 $personaName 聊聊...",
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    },
+                    modifier = Modifier.weight(1f),
+                    maxLines = 4,
+                    enabled = !isGenerating && !isLocked,
+                    shape = RoundedCornerShape(50),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = MaterialTheme.colorScheme.primary,
+                        unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
+                    ),
+                )
+                IconButton(onClick = { /* TODO: emoji */ }) {
+                    Icon(
+                        imageVector = Icons.Outlined.AddReaction,
+                        contentDescription = "表情",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Spacer(Modifier.width(4.dp))
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(
+                            Brush.linearGradient(
+                                listOf(
+                                    MaterialTheme.colorScheme.primary,
+                                    MaterialTheme.colorScheme.tertiary,
+                                ),
+                            ),
+                        )
+                        .clickable(enabled = input.isNotBlank() && !isGenerating && !isLocked) {
+                            onSend()
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (isGenerating) {
+                        CircularProgressIndicator(
+                            strokeWidth = 2.dp,
+                            modifier = Modifier.size(16.dp),
+                            color = MaterialTheme.colorScheme.onPrimary,
+                        )
+                    } else {
+                        Icon(
+                            Icons.Outlined.Send,
+                            contentDescription = "发送",
+                            tint = MaterialTheme.colorScheme.onPrimary,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}

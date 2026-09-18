@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  feature/sync — M4 信封加密 sync 客户端
+
+  本模块无 UI(暂),也不注册 Service / Receiver;仅消费 core/memory 的
+  Keystore + EncryptedFile,产出 HTTPS 调用到 muse-cloud。
+
+  INTERNET 权限在 app 模块已声明,模块不需要重复声明。
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+</manifest>
