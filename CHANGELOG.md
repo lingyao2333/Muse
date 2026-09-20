@@ -6,6 +6,63 @@
 
 ## [Unreleased]
 
+### 📚 Plugin SPI Protocol Specification — Sprint 28.6+ (2026-09-20)
+
+**目标**:为 plugin 作者提供完整的 C-ABI + JSON schema + lifecycle 文档,作为编写 Muse 端 plugin 的官方参考。
+
+**新增文档**:`docs/Plugin-SPI-Protocol-Spec.md`(Sprint 28.6+, 700+ 行,8 章节)
+
+**章节大纲**:
+
+1. **§0 摘要** — Plugin SPI 3 层架构(Plugin SPI / HostAPI / Architecture)
+2. **§1 Plugin Lifecycle** — dlopen → entry → Plugin_Init → Capability_Invoke 全流程时序图
+3. **§2 C-ABI 函数参考** — 6 个符号(muse_plugin_entry + 5 个 Plugin_* 函数)签名 + 失败语义表
+4. **§3 HostAPI Callback 参考** — 9 个 callback 函数(host_log/secure/net/metrics/now/uuid/persona_info/schedule)
+5. **§4 JSON Schemas** — 11 个 schema(NetPolicy/NetRequest/NetResponse/InferenceRequest/Response/DecisionRequest/Response/MemoryEntry/FeedbackBatch/KappaResult/RSIResult)
+6. **§5 Code 示例** — 完整 C 实现 + 完整 Go cgo 实现 + Python 签名工具
+7. **§6 加载与沙箱** — Android dlopen 路径 + 沙箱策略 + Fallback 链
+8. **§7 Pitfalls** — 9 个 Sprint 28.2-28.5 实战调试发现的踩坑(供作者避开)
+9. **§8 Sprint 28.6+ Roadmap** — 已完成 / 待办 阶段图
+
+**Pitfall 9 条**(从 Sprint 28.2-28.5 实战调试提取):
+
+1. sign target = sha256 raw bytes(VerifyUtil 用 32 bytes raw 验证,不是 hex 字符串)
+2. String(byteArray, offset, count, charset) count ≤ length,否则 StringIndexOutOfBoundsException
+3. JNA Function invoke 反射调用要 catch Throwable + 容错
+4. byte[] → JSON 默认序列化为整数数组(非 base64)
+5. Process-only entry symbol 不能用于 contract dispatch(Plugin_* 是 entry 内部符号)
+6. Plugin signature signature data 是 sha256 bytes,不是 hex 字符串
+7. Android Log.d 在 unit test 是 no-op(调试用 System.err)
+8. Kotlin 函数名不能含 '.',用 '_' 分隔版本号
+9. Plugin dlopen 失败不抛异常(容错,让 factory fallback)
+
+**Code 示例完整性**:
+
+- C 实现(§5.1):Muse/HostAPI 8 个 callback 调用的完整 C 源码
+- Go cgo 实现(§5.2):JSON unmarshal + 6 个 export 函数的 Go 源码
+- Python 签名工具(§5.4):Ed25519 私钥签名 + Manifest JSON 输出
+
+**与 Sprint 28.2-28.5 衔接**:
+
+- §2 C-ABI 6 符号 = RealJnaSdkBridge + JnaPluginContract 反射解析的 6 个目标
+- §3 HostAPI 9 callback = JnaHostAPIAdapter 实装的 9 个 host_* 方法
+- §4 JSON Schemas 11 个 = RealJnaSdkBridge Capability_Invoke dispatch 输入输出
+- §7 Pitfalls = 4 次编译失败 + 2 次逻辑错误实战教训(Sprint 28.2 dlopen 失败 / Sprint 28.3 serializer import / Sprint 28.4 latency_ms length 误算 / Sprint 28.5 NetResponse.serializer 调用)
+
+**Sprint 28.6+ Roadmap 同步**(§8):
+
+| Sprint | 主题 | 状态 |
+|---|---|---|
+| 28.2 | dlopen + symbol resolve | ✅ |
+| 28.3 | Capability_Invoke dispatch | ✅ |
+| 28.4 | HostAPI 7 callbacks | ✅ |
+| 28.5 | hostNet JSON marshaling | ✅ |
+| 28.6 | **本规格文档** | ✅ |
+| 28.7+ | hostSchedule callback(JNA callback registration) | ⏳ TODO |
+| 28.7+ | example_plugin 真实 .so build(Kotlin/JNI native module) | ⏳ TODO |
+
+**测试**:0 代码改动,0 build 验证,纯文档。
+
 ### 🔧 v45.32 Sprint 28.1 — PluginManager 接入(PluginEntry C-ABI 单例化)(2026-09-18)
 
 **目标**:Sprint 27.7 PluginEntry hardcode 演进为 PluginManager 单例 + `RegisterExternal(plugin)` API,允许外部 plugin 在 runtime 替换 DefaultPlugin,而 DefaultPlugin 仍是 fallback(SDK 自身永为可用 entry)。鸿元侧 `sdkshared/plugin_manager.go` 174 行 + 9 unit test,Muse 侧 envelope shape 新增 `type: builtin|external` 字段。
