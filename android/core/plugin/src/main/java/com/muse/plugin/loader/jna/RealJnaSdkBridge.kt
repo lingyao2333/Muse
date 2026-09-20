@@ -1,7 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright (c) 2026 Muse (灵犀) Project
 //
-// RealJnaSdkBridge — Sprint 28.3 Android dlopen 外部 plugin 真实入口 + capability dispatch
+// RealJnaSdkBridge — Sprint 28.4 Android dlopen 外部 plugin 真实入口 + capability dispatch + HostAPI 注入
+//
+// Sprint 28.4 升级:
+//   - Sprint 28.3 capability dispatch(11 个方法 → Capability_Invoke)
+//   - 新增 JnaHostAPIAdapter 注入:plugin 可通过 host_handle 调 Muse 9 个 HostAPI 方法
+//   - Plugin_Init(handle, host_handle) 传 host_handle(plugin 拿到后 callback 用)
+//   - Plugin_Shutdown(handle) 时同步 release host_handle
 //
 // Sprint 28.3 升级:
 //   - 反射式 dlopen + 解析 muse_plugin_entry 入口符号(沿用 Sprint 28.2)
@@ -61,8 +67,20 @@ import kotlinx.serialization.json.put
 class RealJnaSdkBridge(
     private val finalPath: String,
     private val entrySymbol: String = DEFAULT_ENTRY_SYMBOL,
-    private val fallbackSymbol: String = DEFAULT_HONGYUAN_ENTRY_SYMBOL
+    private val fallbackSymbol: String = DEFAULT_HONGYUAN_ENTRY_SYMBOL,
+    /**
+     * Sprint 28.4:HostAPI 实例 — null 表示不注入(Sprint 28.3 行为)
+     * plugin 端通过 host_handle 调 host_* 方法
+     */
+    private val hostApi: com.muse.plugin.HostAPI? = null
 ) : JnaSdkBridge {
+
+    /**
+     * Sprint 28.4:HostAPI adapter — 当 hostApi != null 时分配
+     * 跟踪 host_handle 生命周期
+     */
+    private val hostApiAdapter: JnaHostAPIAdapter? =
+        if (hostApi != null) JnaHostAPIAdapter(hostApi) else null
 
     private val json = Json { ignoreUnknownKeys = true }
 
@@ -157,16 +175,23 @@ class RealJnaSdkBridge(
 
     init {
         if (contract != null) {
-            // 初始化 plugin(host_api_handle=0 表示 host api 未注入,Sprint 28.4+)
-            val rc = contract.callInit(hostApiHandle = 0L)
+            // Sprint 28.4:分配 host_handle(0 表示未注入;非 0 表示可回调 HostAPI)
+            val hostHandle: Long = if (hostApiAdapter != null) {
+                hostApiAdapter.allocateHandle()
+            } else {
+                0L
+            }
+            val rc = contract.callInit(hostHandle)
             if (rc != 0) {
+                // Sprint 28.4:Init 失败时释放 host_handle
+                hostApiAdapter?.releaseHandle(hostHandle)
                 throw PluginException(
                     ErrorCode.INTERNAL_ERROR,
                     "Plugin_Init returned $rc (expected 0)"
                 )
             }
             Log.i(TAG, "RealJnaSdkBridge initialized: handle=$handle, " +
-                "capabilities=${declaredCapabilities.size}")
+                "host_handle=$hostHandle, capabilities=${declaredCapabilities.size}")
         } else {
             Log.w(TAG, "RealJnaSdkBridge initialized WITHOUT contract — " +
                 "capability dispatch unavailable")
@@ -182,7 +207,18 @@ class RealJnaSdkBridge(
     }
 
     override fun shutdown() {
-        contract?.callShutdown()
+        val rc = contract?.callShutdown() ?: 0
+        // Sprint 28.4:同步 release host_handle
+        // (init 时分配的 handle 应在 shutdown 时释放)
+        hostApiAdapter?.let { adapter ->
+            // handle 通过 allocateHandle 记录;shutdown 后 plugin 不应再 callback
+            // 这里简单地 close adapter,清空所有残留 handle
+            // (单 adapter 单 plugin 场景下,只 release 我们自己分配的 handle)
+            // 更精细化:plugin 应该主动归还 host_handle;为简化,close()
+            // 是 Sprint 28.4 安全默认
+            adapter.close()
+        }
+        Log.i(TAG, "RealJnaSdkBridge shutdown (Plugin_Shutdown returned $rc)")
     }
 
     override fun inferSync(req: com.muse.plugin.InferenceRequest): com.muse.plugin.InferenceResponse {
