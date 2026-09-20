@@ -287,6 +287,29 @@ class RealJnaSdkBridge(
         return parseRSIResult(jsonOutput)
     }
 
+    // ====== Sprint 28.7+ 异步调度接口实现 =====
+    //
+    // 这些方法由 Muse 业务层调用,但实际上 plugin 端 Capability_Invoke 是同步的。
+    // 当前实现抛 PluginException(INTERNAL_ERROR) — Sprint 28.8+ 实装 plugin 端 async
+    // (需要在 plugin 内部维护 task queue + 后台 executor)
+
+    override fun scheduleAsync(taskDescriptor: String): Long {
+        throw PluginException(
+            ErrorCode.INTERNAL_ERROR,
+            "scheduleAsync not implemented (Sprint 28.8+ work — plugin internal async queue)"
+        )
+    }
+
+    override fun pollScheduled(scheduleId: Long): String? {
+        // 永远 null(plugin 端 scheduleAsync 未实装,无任务可查)
+        return null
+    }
+
+    override fun cancelScheduled(scheduleId: Long): Int {
+        // 0 = not found / already finished(plugin 端 scheduleAsync 未实装)
+        return 0
+    }
+
     // ====== Capability dispatch helpers ======
 
     private fun invokeOrThrow(capName: String, inputJson: String): String {

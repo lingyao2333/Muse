@@ -68,6 +68,10 @@ class Sprint285HostNetTest {
         }
 
         override fun schedule(task: () -> Unit): Boolean = true
+        // Sprint 28.7+ 桩
+        override fun scheduleDelayed(taskDescriptor: String): Long = 0L
+        override fun cancelScheduled(scheduleId: Long): Int = 0
+        override fun pollScheduled(scheduleId: Long): String? = null
         override fun metrics(name: String, value: Double, vararg kv: Pair<String, String>) {}
         override fun now(): Long = 0
         override fun uuid(): String = "uuid"

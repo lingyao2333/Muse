@@ -94,6 +94,43 @@ interface HostAPI {
     /** 调度任务到 SDK 自己的协程/线程池 */
     fun schedule(task: () -> Unit): Boolean
 
+    /**
+     * Sprint 28.7+ 异步延迟调度(plugin → Muse)
+     *
+     * plugin 提交 task descriptor(JSON 字符串),Muse 解析后入队 ExecutorService,
+     * 完成后存储结果。plugin 用 schedule_id 通过 host_poll_schedule 查询。
+     *
+     * @param taskDescriptor JSON:
+     *   {
+     *     "cap_name": "infer",       // 触发调用的 capability 名
+     *     "input_json": "{...}",      // 传给 Capability_Invoke 的 input
+     *     "delay_ms": 1000            // 延迟执行毫秒数;0 = 立即
+     *   }
+     * @return schedule_id(>0 成功); 0 = 失败(handle 无效 / JSON 解析失败)
+     */
+    fun scheduleDelayed(taskDescriptor: String): Long
+
+    /**
+     * 取消已调度但未执行的任务
+     *
+     * @param scheduleId host_schedule 返回的 id
+     * @return 1 = 已取消;0 = 已执行/未找到/已取消
+     */
+    fun cancelScheduled(scheduleId: Long): Int
+
+    /**
+     * 查询 schedule 状态
+     *
+     * @param scheduleId
+     * @return 状态字符串 or null:
+     *   "pending"     — 排队中
+     *   "running"     — 正在执行(plugin Capability_Invoke 进行中)
+     *   "completed:<json_result>" — 已完成(result 是 Capability_Invoke 输出)
+     *   "cancelled"   — 已取消
+     *   "failed:<error_msg>"   — 执行失败
+     */
+    fun pollScheduled(scheduleId: Long): String?
+
     /** 上报度量(name + value + kv pairs) */
     fun metrics(name: String, value: Double, vararg kv: Pair<String, String>)
 

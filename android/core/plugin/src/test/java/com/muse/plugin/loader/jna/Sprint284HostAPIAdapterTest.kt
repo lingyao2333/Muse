@@ -26,11 +26,14 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.nio.ByteBuffer
 import java.nio.charset.StandardCharsets
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 
 class Sprint284HostAPIAdapterTest {
@@ -83,6 +86,32 @@ class Sprint284HostAPIAdapterTest {
             task()
             return true
         }
+
+        // Sprint 28.7+ 异步调度(HostAPI 新方法)
+        val scheduleDelayedCalls = ConcurrentLinkedQueue<String>()
+        val scheduleIds = AtomicLong(0)
+        val cancelledScheduleIds = ConcurrentLinkedQueue<Long>()
+        val pollResults = ConcurrentHashMap<Long, String>()
+
+        override fun scheduleDelayed(taskDescriptor: String): Long {
+            scheduleDelayedCalls.add(taskDescriptor)
+            val id = scheduleIds.incrementAndGet()
+            pollResults[id] = "pending"
+            return id
+        }
+
+        override fun cancelScheduled(scheduleId: Long): Int {
+            val current = pollResults[scheduleId] ?: return 0
+            if (current == "pending" || current == "running") {
+                pollResults[scheduleId] = "cancelled"
+                cancelledScheduleIds.add(scheduleId)
+                return 1
+            }
+            return 0
+        }
+
+        override fun pollScheduled(scheduleId: Long): String? =
+            pollResults[scheduleId]
 
         override fun metrics(name: String, value: Double, vararg kv: Pair<String, String>) {
             metricsCalls.add(Triple(name, value, kv.toList()))
@@ -305,10 +334,21 @@ class Sprint284HostAPIAdapterTest {
     }
 
     @Test
-    fun `hostSchedule returns -1 (Sprint28_5+ TODO)`() {
-        val adapter = JnaHostAPIAdapter(MockHostAPI())
+    fun `hostSchedule returns schedule_id gt 0 (Sprint28_7+ implemented)`() {
+        // Sprint 28.7+ 实装后:hostSchedule 用 task descriptor JSON,返 >0 schedule_id
+        val mock = MockHostAPI()
+        val adapter = JnaHostAPIAdapter(mock)
         val h = adapter.allocateHandle()
-        assertEquals(-1, adapter.hostSchedule(h))
+        val descriptor = "{\"cap_name\":\"infer\",\"input_json\":\"{}\"}"
+        val id = adapter.hostSchedule(
+            h,
+            descriptor.toByteArray(),
+            descriptor.length
+        )
+        // Sprint 28.5 stub 返 -1;Sprint 28.7+ 实装后返 >0
+        assertNotEquals(-1L, id)
+        assertTrue("schedule_id must be > 0, got $id", id > 0)
+        assertEquals(descriptor, mock.scheduleDelayedCalls.poll())
     }
 
     @Test

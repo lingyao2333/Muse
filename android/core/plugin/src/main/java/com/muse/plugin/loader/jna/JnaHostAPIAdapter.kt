@@ -348,10 +348,62 @@ class JnaHostAPIAdapter(
         }
     }
 
-    fun hostSchedule(host_handle: Long): Int {
-        // Sprint 28.5+ 实装 callback 跨语言 marshaling
-        Log.w(TAG, "hostSchedule called but not yet implemented (Sprint 28.6+)")
-        return -1  // error code
+    fun hostSchedule(
+        host_handle: Long,
+        taskDescriptorBytes: ByteArray?,
+        taskDescriptorLen: Int
+    ): Long {
+        if (!isValidHandle(host_handle)) return 0L
+        return try {
+            val descriptor = taskDescriptorBytes?.let {
+                String(it, 0, taskDescriptorLen, StandardCharsets.UTF_8)
+            } ?: return 0L
+            hostApi.scheduleDelayed(descriptor)
+        } catch (e: Throwable) {
+            Log.w(TAG, "hostSchedule failed: ${e.message}")
+            0L
+        }
+    }
+
+    /**
+     * 取消已调度的 task
+     *
+     * @return 1 = 已取消;0 = 未找到 / 已完成 / 失败
+     */
+    fun hostCancelSchedule(host_handle: Long, schedule_id: Long): Int {
+        if (!isValidHandle(host_handle)) return 0
+        return try {
+            // HostAPI.cancelScheduled 已经返 Int(1=cancelled, 0=not found/finished),直接返回
+            hostApi.cancelScheduled(schedule_id)
+        } catch (e: Throwable) {
+            Log.w(TAG, "hostCancelSchedule failed: ${e.message}")
+            0
+        }
+    }
+
+    /**
+     * 轮询 schedule 状态 — 写入 statusBuf
+     *
+     * @return 写入字节数(or 0 = not found / error)
+     */
+    fun hostPollSchedule(
+        host_handle: Long,
+        schedule_id: Long,
+        statusBuf: ByteBuffer?,
+        statusBufLen: Int
+    ): Int {
+        if (!isValidHandle(host_handle)) return 0
+        return try {
+            val status = hostApi.pollScheduled(schedule_id) ?: return 0
+            val bytes = status.toByteArray(StandardCharsets.UTF_8)
+            if (statusBuf != null && bytes.size <= statusBufLen) {
+                statusBuf.put(bytes)
+            }
+            bytes.size
+        } catch (e: Throwable) {
+            Log.w(TAG, "hostPollSchedule failed: ${e.message}")
+            0
+        }
     }
 
     /**

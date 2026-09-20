@@ -65,6 +65,10 @@ class JnaAdapterTest {
         override fun net(policy: NetPolicy, req: NetRequest) =
             NetResponse(200, emptyMap(), ByteArray(0))
         override fun schedule(task: () -> Unit) = true
+        // Sprint 28.7+ 桩(测试不直接调用,但实现接口必须存在否则编译失败)
+        override fun scheduleDelayed(taskDescriptor: String): Long = 0L
+        override fun cancelScheduled(scheduleId: Long): Int = 0
+        override fun pollScheduled(scheduleId: Long): String? = null
         override fun metrics(name: String, value: Double, vararg kv: Pair<String, String>) {}
         override fun now() = System.nanoTime()
         override fun uuid() = "test-uuid"

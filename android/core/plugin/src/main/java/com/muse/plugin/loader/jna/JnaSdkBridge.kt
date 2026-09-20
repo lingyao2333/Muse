@@ -27,6 +27,8 @@ import com.muse.plugin.ErrorCode
 import com.muse.plugin.Query
 import com.muse.plugin.RSIResult
 import com.muse.plugin.StreamChunk
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * JnaSdkBridge — 现有 70 C-ABI export 的 Kotlin 包装
@@ -56,6 +58,24 @@ interface JnaSdkBridge {
 
     // RSI
     fun rsiIterate(batch: FeedbackBatch): RSIResult
+
+    // Sprint 28.7+ 异步调度(由 RealJnaSdkBridge 通过 contract.callCapability 调 plugin 的
+    // "execute_scheduled_task" capability,本 mock 接口返 sync 完成状态)
+    fun scheduleAsync(taskDescriptor: String): Long
+
+    /**
+     * 查询 schedule 状态
+     *
+     * @return null = 未找到;或 状态字符串("pending"/"running"/"completed:..."/"cancelled"/"failed:...")
+     */
+    fun pollScheduled(scheduleId: Long): String?
+
+    /**
+     * 取消 schedule
+     *
+     * @return 1 = 已取消;0 = 未找到 / 已完成 / 失败(对齐 HostAPI 返回 Int)
+     */
+    fun cancelScheduled(scheduleId: Long): Int
 }
 
 /**
@@ -122,6 +142,27 @@ class MockJnaSdkBridge : JnaSdkBridge {
             shouldPromote = true,
             durationMs = 1000
         )
+    }
+
+    private val mockScheduleCounter = AtomicLong(0)
+    private val mockScheduleStatus = ConcurrentHashMap<Long, String>()
+
+    override fun scheduleAsync(taskDescriptor: String): Long {
+        val id = mockScheduleCounter.incrementAndGet()
+        mockScheduleStatus[id] = "pending"
+        return id
+    }
+
+    override fun pollScheduled(scheduleId: Long): String? =
+        mockScheduleStatus[scheduleId]
+
+    override fun cancelScheduled(scheduleId: Long): Int {
+        val current = mockScheduleStatus[scheduleId] ?: return 0
+        if (current.startsWith("pending") || current == "running") {
+            mockScheduleStatus[scheduleId] = "cancelled"
+            return 1
+        }
+        return 0
     }
 
     fun isInitialized() = initialized
