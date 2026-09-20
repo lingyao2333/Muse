@@ -40,6 +40,7 @@ import com.muse.plugin.NetPolicy
 import com.muse.plugin.NetRequest
 import com.muse.plugin.NetResponse
 import com.muse.plugin.PersonaInfo
+import kotlinx.serialization.json.Json
 import java.nio.ByteBuffer
 import java.nio.charset.StandardCharsets
 import java.util.concurrent.ConcurrentHashMap
@@ -61,6 +62,12 @@ import java.util.concurrent.atomic.AtomicLong
 class JnaHostAPIAdapter(
     private val hostApi: HostAPI
 ) {
+
+    /**
+     * Sprint 28.5:JSON marshaling 用于 hostNet(NetPolicy / NetRequest / NetResponse)
+     * ignoreUnknownKeys = true 允许 plugin 序列化扩展字段(forward compat)
+     */
+    private val json = Json { ignoreUnknownKeys = true }
     /**
      * host_handle 计数器 — 每次 allocateHandle() 自增
      * plugin 收到这个 handle 后,通过反向 invoke host_* 方法
@@ -273,25 +280,77 @@ class JnaHostAPIAdapter(
     }
 
     /**
-     * Sprint 28.5+ 预留:
-     * - host_net(host_handle, policy, req) → response:涉及 NetPolicy marshaling
-     * - host_schedule(host_handle, callback_fn) → schedule_id:涉及 callback 跨语言调用
+     * Sprint 28.5 hostNet 实装 — 通过 JSON marshaling 把 NetPolicy + NetRequest
+     * 传给 Muse HostAPI.net(),响应序列化回 JSON。
      *
-     * 当前实现占位:plugin 可调但返回 error code
+     * C-ABI:
+     *   int host_net(host_handle, policy_json, policy_len, req_json, req_len,
+     *                response_buf, response_buf_len) → int (写入字节数)
+     *
+     * @param policyJsonBytes NetPolicy JSON 序列化字节(允许 hosts / schemes / maxBytes / timeoutMs)
+     * @param policyJsonLen NetPolicy JSON 字节长度
+     * @param reqJsonBytes NetRequest JSON(method / url / headers / body)
+     * @param reqJsonLen NetRequest JSON 字节长度
+     * @param responseBuf 响应 JSON 输出 buffer(null = 仅返回字节数)
+     * @param responseBufLen buffer 长度
+     * @return 写入字节数(响应 JSON 长度),0 = 错误
+     *
+     * 异常路径:
+     *   - invalid handle → 0
+     *   - policy/req JSON 解析失败 → 0
+     *   - responseBuf 不够大 → 不写入,只返回字节数(让 caller 重新分配)
+     *   - hostApi.net() 抛异常 → 0 + Log.w
      */
-    fun hostNet(host_handle: Long, policy: NetPolicy?, req: NetRequest?): NetResponse? {
-        if (!isValidHandle(host_handle)) return null
+    fun hostNet(
+        host_handle: Long,
+        policyJsonBytes: ByteArray?,
+        policyJsonLen: Int,
+        reqJsonBytes: ByteArray?,
+        reqJsonLen: Int,
+        responseBuf: ByteBuffer?,
+        responseBufLen: Int
+    ): Int {
+        if (!isValidHandle(host_handle)) return 0
         return try {
-            if (policy == null || req == null) null else hostApi.net(policy, req)
+            val policyJson = policyJsonBytes?.let { String(it, 0, policyJsonLen, StandardCharsets.UTF_8) }
+                ?: return 0
+            val reqJson = reqJsonBytes?.let { String(it, 0, reqJsonLen, StandardCharsets.UTF_8) }
+                ?: return 0
+
+            // Deserialize policy + request
+            val policy = json.decodeFromString(
+                com.muse.plugin.NetPolicy.serializer(),
+                policyJson
+            )
+            val req = json.decodeFromString(
+                com.muse.plugin.NetRequest.serializer(),
+                reqJson
+            )
+
+            // Call HostAPI.net — 受限网络策略强制校验
+            val resp = hostApi.net(policy, req)
+
+            // Serialize response to JSON
+            val respJson = json.encodeToString(
+                com.muse.plugin.NetResponse.serializer(),
+                resp
+            )
+            val respBytes = respJson.toByteArray(StandardCharsets.UTF_8)
+
+            // 写 buffer(可选 — 不够大就只返回字节数)
+            if (responseBuf != null && respBytes.size <= responseBufLen) {
+                responseBuf.put(respBytes)
+            }
+            respBytes.size
         } catch (e: Throwable) {
-            Log.w(TAG, "hostNet failed: ${e.message}")
-            null
+            Log.w(TAG, "hostNet failed: ${e.message}", e)
+            0
         }
     }
 
     fun hostSchedule(host_handle: Long): Int {
         // Sprint 28.5+ 实装 callback 跨语言 marshaling
-        Log.w(TAG, "hostSchedule called but not yet implemented (Sprint 28.5+)")
+        Log.w(TAG, "hostSchedule called but not yet implemented (Sprint 28.6+)")
         return -1  // error code
     }
 
