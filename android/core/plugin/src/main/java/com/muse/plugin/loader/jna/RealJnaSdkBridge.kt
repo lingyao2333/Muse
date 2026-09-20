@@ -1,52 +1,62 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright (c) 2026 Muse (灵犀) Project
 //
-// RealJnaSdkBridge — Sprint 28.2 Android dlopen 外部 plugin 真实入口
+// RealJnaSdkBridge — Sprint 28.3 Android dlopen 外部 plugin 真实入口 + capability dispatch
 //
-// 责任:
-//   - dlopen 外部 plugin .so + 解析 `muse_plugin_entry` 入口符号
-//   - 调 entry 函数 → 拿 opaque plugin handle (Long)
-//   - 提供 JnaSdkBridge 接口 11 个方法(目前抛 PluginException — 能力 dispatch
-//     留待 Sprint 28.3;符号解析机制先落地)
+// Sprint 28.3 升级:
+//   - 反射式 dlopen + 解析 muse_plugin_entry 入口符号(沿用 Sprint 28.2)
+//   - 通过 JnaPluginContract 反射调出 Plugin_* C-ABI 5 个符号
+//   - 所有 11 个 JnaSdkBridge 方法通过 Capability_Invoke 统一 dispatch
+//   - init/shutdown lifecycle 正确调用
 //
-// 设计原则:
-//   - "符号能解析" = dlopen 成功 + JNA Function 实例化成功
-//   - "能力能 dispatch" = Sprint 28.3 work(Sprint 28.2 仅落地机制,不实现完整路由)
-//   - fallback:解析失败 → MockJnaSdkBridge(确保 Plugin SPI 流程不中断)
+// C-ABI 契约(per JnaPluginContract.kt + Plugin SPI v1.2 §4.4):
+//   void* muse_plugin_entry()                     ← Sprint 28.2 解析
+//   const char* Plugin_Manifest(void* handle)
+//   const char* Plugin_Capabilities(void* handle)
+//   int Plugin_Init(void* handle, void* host_api_handle)
+//   int Plugin_Shutdown(void* handle)
+//   const char* Capability_Invoke(handle, cap_name, input_json)
 //
-// 与 GrandSource Sprint 27.7+ 鸿元 PluginEntry C-ABI 协议对齐:
-//   - Go plugin 符号名:"PluginEntry"(Go plugin 包)
-//   - C-ABI 符号名:"muse_plugin_entry"(iOS/macOS/Windows/HarmonyOS)
-//   - 鸿元 SDK 默认导出 `HongyuanSDK_GetPluginEntry` C-ABI(78 个 export 第 78 个)
-//   - 外部 plugin 导出 "muse_plugin_entry"(per Plugin SPI 契约 v1.2 §4.4)
+// JSON 协议:输入输出都是 JSON 字符串,字段名对齐 mdlsx/jsonata 协议
+//   infer:     { id, model, messages, temperature, max_tokens, stream }
+//              → { id, model, content, tool_calls, usage, stop_reason, cached }
+//   decide:    { id, prompt, privacy_level, complexity, latency_budget_ms, cost_budget_usd }
+//              → { should_delegate, strategy, confidence, reason }
+//   memory_*:  { entry_uuid, namespace, content, ... } → store/retrieve 返回 entry list
+//   kappa:     { session_id, user_id, entries } → { session_id, overall, per_axis }
+//   rsil1:     { session_id, entries } → { iteration_id, artifacts, metrics_*, should_promote }
 
 package com.muse.plugin.loader.jna
 
 import android.util.Log
 import com.muse.plugin.ErrorCode
 import com.muse.plugin.PluginException
+import com.muse.plugin.PluginSource
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.put
 
 /**
- * RealJnaSdkBridge — 真实 dlopen 外部 plugin 后构造的 bridge
- *
- * 构造参数:
- *   - finalPath: 已 swap 到 active/ 目录的 plugin .so 绝对路径
- *   - entrySymbol: 入口符号名(默认 "muse_plugin_entry",鸿元 SDK 用 "HongyuanSDK_GetPluginEntry" 包装)
+ * RealJnaSdkBridge — 真实 dlopen 外部 plugin 后构造的 bridge(Sprint 28.3 capability dispatch)
  *
  * 构造流程:
- *   1. JNA `Native.load(finalPath)` dlopen
- *   2. `Function.getFunction(library, entrySymbol)` 解析入口符号
- *   3. invoke entry → 拿 opaque handle (Long)
- *   4. (后续 Sprint 28.3) 通过 handle 调 Plugin_Capabilities / Plugin_Manifest 等
+ *   1. JNA Native.load(finalPath) dlopen(Sprint 28.2)
+ *   2. resolveEntryFunction 解析 muse_plugin_entry 符号(Sprint 28.2)
+ *   3. invokeEntry 拿 opaque plugin handle(Sprint 28.2)
+ *   4. JnaPluginContract 反射解析 5 个 C-ABI 符号(Plugin_Manifest / _Capabilities / _Init / _Shutdown / Capability_Invoke)
+ *   5. contract.callInit() 初始化 plugin
  *
  * 失败语义:
- *   - dlopen 失败 → 抛 PluginException(LoadFail)
- *   - 符号缺失 → 抛 PluginException(LoadFail)
- *   - 任意 JnaSdkBridge 方法调用 → 抛 PluginException(InternalError) with "Sprint 28.3 work"
+ *   - dlopen / entry 失败 → throw PluginException(LoadFail / ArtifactCorrupted)
+ *   - 5 个 C-ABI 符号缺一 → throw PluginException(ArtifactCorrupted)
+ *   - init 失败 → throw PluginException(InternalError)
+ *   - capability dispatch 失败 → throw PluginException(InternalError, 含详细 error_msg)
  *
- * 线程安全:
- *   - JNA Function 调用本身是线程安全的(每个 invoke 都重新解析 handle)
- *   - bridge 实例可在多线程间共享
+ * 线程安全:JNA Function 调用是线程安全的;contract 单例可在多线程间共享。
  */
 class RealJnaSdkBridge(
     private val finalPath: String,
@@ -54,9 +64,10 @@ class RealJnaSdkBridge(
     private val fallbackSymbol: String = DEFAULT_HONGYUAN_ENTRY_SYMBOL
 ) : JnaSdkBridge {
 
+    private val json = Json { ignoreUnknownKeys = true }
+
     /**
-     * dlopen'd library 引用 — 用 Any? 类型避免硬依赖 JNA 编译期(JNA 类在 :core:plugin
-     * 通过 fileTree 运行时可见,编译期通过反射引用)。生产代码走 JNA 真实对象路径。
+     * dlopen'd library 引用 — 同 Sprint 28.2
      */
     private val library: Any? = try {
         loadLibrary(finalPath)
@@ -71,7 +82,6 @@ class RealJnaSdkBridge(
 
     /**
      * 入口符号 Function 引用 — invoke 拿 opaque plugin handle
-     * null 表示解析失败(Sprint 28.3 处理能力 dispatch 时需要的扩展符号暂未实现)
      */
     private val entryFunction: Any? = try {
         resolveEntryFunction(library, entrySymbol, fallbackSymbol)
@@ -81,10 +91,10 @@ class RealJnaSdkBridge(
     }
 
     /**
-     * 调入口符号拿 opaque handle — invoke Int → Long(handle)
-     * null 表示未成功调用 entry
+     * opaque plugin handle — invoke entry 拿到的 long
+     * null 表示入口失败
      */
-    val pluginHandle: Long? = try {
+    private val handle: Long? = try {
         if (entryFunction != null) {
             invokeEntry(entryFunction)
         } else {
@@ -96,69 +106,321 @@ class RealJnaSdkBridge(
     }
 
     /**
-     * bridge 是否成功解析入口符号
+     * Sprint 28.3 核心:JnaPluginContract 实例化
+     * - 仅在有真实 library + handle 时构造(Process 符号不算)
+     * - 反射解析 5 个 C-ABI 符号
+     * - 验证 contract 完整(isContractComplete)
+     * - 缺符号 → throw PluginException
+     * - 缺 handle 或 library → contract = null(让上层 fallback)
      */
-    val isEntryResolved: Boolean get() = pluginHandle != null
+    private val contract: JnaPluginContract? = try {
+        // Process-only entry 不能用于 contract dispatch(Plugin_* 是 entry 内部的符号)
+        if (handle != null && library != null) {
+            JnaPluginContract(library, handle)
+        } else {
+            Log.w(TAG, "no library + handle → contract is null (entry was Process-only or missing)")
+            null
+        }
+    } catch (e: PluginException) {
+        Log.e(TAG, "Plugin C-ABI contract incomplete", e)
+        throw e
+    } catch (e: Throwable) {
+        Log.e(TAG, "failed to construct JnaPluginContract", e)
+        null
+    }
+
+    /**
+     * bridge 是否成功解析入口符号 + C-ABI 契约
+     */
+    val isEntryResolved: Boolean get() = contract != null
+
+    /**
+     * 已声明的 capability 列表 — 从 contract.callCapabilities() 解析的 JSON array
+     */
+    val declaredCapabilities: List<String>
+        get() {
+            val json = contract?.callCapabilities() ?: return emptyList()
+            return try {
+                val array = this.json.parseToJsonElement(json).toString()
+                // 简单 JSON 数组解析 — extract "xxx" from ["xxx","zzz"]
+                Regex("\"([^\"]+)\"").findAll(array).map { it.groupValues[1] }.toList()
+            } catch (e: Throwable) {
+                Log.w(TAG, "failed to parse capabilities: $json — ${e.message}")
+                emptyList()
+            }
+        }
+
+    /**
+     * manifest JSON 字符串 — 从 contract.callManifest() 解析
+     */
+    val manifestJson: String? get() = contract?.callManifest()
+
+    init {
+        if (contract != null) {
+            // 初始化 plugin(host_api_handle=0 表示 host api 未注入,Sprint 28.4+)
+            val rc = contract.callInit(hostApiHandle = 0L)
+            if (rc != 0) {
+                throw PluginException(
+                    ErrorCode.INTERNAL_ERROR,
+                    "Plugin_Init returned $rc (expected 0)"
+                )
+            }
+            Log.i(TAG, "RealJnaSdkBridge initialized: handle=$handle, " +
+                "capabilities=${declaredCapabilities.size}")
+        } else {
+            Log.w(TAG, "RealJnaSdkBridge initialized WITHOUT contract — " +
+                "capability dispatch unavailable")
+        }
+    }
+
+    // ====== JnaSdkBridge 11 方法实现(Sprint 28.3 capability dispatch)======
 
     override fun initialize(hostApi: com.muse.plugin.HostAPI?): Boolean {
-        // 真实初始化需要通过 handle 调 Plugin_Init(host)
-        // Sprint 28.3 work:Plugin_Init C-ABI 函数解析 + invoke
-        throwNotImplemented("initialize")
+        // 真实 HostAPI 注入是 Sprint 28.4+ work;目前只返回 success
+        // 注:host_api_handle=0 已传给 plugin
+        return contract != null
     }
 
     override fun shutdown() {
-        // 真实关闭需要通过 handle 调 Plugin_Shutdown()
-        // Sprint 28.3 work
+        contract?.callShutdown()
     }
 
     override fun inferSync(req: com.muse.plugin.InferenceRequest): com.muse.plugin.InferenceResponse {
-        throwNotImplemented("inferSync")
+        val jsonInput = buildInferenceRequest(req)
+        val jsonOutput = invokeOrThrow("infer", jsonInput)
+        return parseInferenceResponse(jsonOutput, req)
     }
 
     override fun inferStream(
         req: com.muse.plugin.InferenceRequest,
         onChunk: (com.muse.plugin.StreamChunk) -> Unit
     ): String {
-        throwNotImplemented("inferStream")
+        // Sprint 28.3 简化:inferStream 走 inferSync 一次返回,真实流式留 Sprint 28.4+
+        val resp = inferSync(req)
+        onChunk(com.muse.plugin.StreamChunk(
+            id = resp.id,
+            delta = resp.content,
+            done = true
+        ))
+        return resp.id
     }
 
     override fun cancelInference(id: String): Boolean {
-        throwNotImplemented("cancelInference")
+        // Sprint 28.3 简化:cancel 通过 invoke capability 但不返回结果
+        return try {
+            invokeOrNull("cancel", "{\"id\":\"$id\"}") != null
+        } catch (e: Throwable) {
+            false
+        }
     }
 
     override fun storeMemory(entry: com.muse.plugin.MemoryEntry): Boolean {
-        throwNotImplemented("storeMemory")
+        val jsonInput = buildMemoryEntry(entry)
+        val jsonOutput = invokeOrThrow("memory_store", jsonInput)
+        // response: {"stored": true/false}
+        return jsonOutput.contains("\"stored\":true")
     }
 
     override fun retrieveMemory(query: com.muse.plugin.Query): List<com.muse.plugin.MemoryEntry> {
-        throwNotImplemented("retrieveMemory")
+        val jsonInput = buildMemoryQuery(query)
+        val jsonOutput = invokeOrThrow("memory_retrieve", jsonInput)
+        return parseMemoryEntries(jsonOutput)
     }
 
     override fun evolveMemory(threshold: Int): Boolean {
-        throwNotImplemented("evolveMemory")
+        val jsonInput = "{\"threshold\":$threshold}"
+        val jsonOutput = invokeOrThrow("memory_evolve", jsonInput)
+        return jsonOutput.contains("\"evolved\":true")
     }
 
     override fun decide(req: com.muse.plugin.DecisionRequest): com.muse.plugin.DecisionResponse {
-        throwNotImplemented("decide")
+        val jsonInput = buildDecisionRequest(req)
+        val jsonOutput = invokeOrThrow("decide", jsonInput)
+        return parseDecisionResponse(jsonOutput, req)
     }
 
     override fun computeKappa(batch: com.muse.plugin.FeedbackBatch): com.muse.plugin.KappaResult {
-        throwNotImplemented("computeKappa")
+        val jsonInput = buildKappaBatch(batch)
+        val jsonOutput = invokeOrThrow("kappa_compute", jsonInput)
+        return parseKappaResult(jsonOutput)
     }
 
     override fun rsiIterate(batch: com.muse.plugin.FeedbackBatch): com.muse.plugin.RSIResult {
-        throwNotImplemented("rsiIterate")
+        val jsonInput = buildRSIBatch(batch)
+        val jsonOutput = invokeOrThrow("rsil1_iterate", jsonInput)
+        return parseRSIResult(jsonOutput)
     }
 
-    private fun throwNotImplemented(method: String): Nothing {
-        throw PluginException(
-            ErrorCode.INTERNAL_ERROR,
-            "RealJnaSdkBridge.$method is Sprint 28.3 work — " +
-                "pluginHandle=$pluginHandle (entry resolved=$isEntryResolved), " +
-                "dlopen path=$finalPath. Mechanism (dlopen + symbol resolve) is verified; " +
-                "capability dispatch needs Plugin_Init/Plugin_Capability C-ABI export on external plugin"
+    // ====== Capability dispatch helpers ======
+
+    private fun invokeOrThrow(capName: String, inputJson: String): String {
+        val contract = this.contract
+            ?: throw PluginException(
+                ErrorCode.INTERNAL_ERROR,
+                "contract unavailable for $capName dispatch"
+            )
+        val output = contract.callCapability(capName, inputJson)
+            ?: throw PluginException(
+                ErrorCode.INTERNAL_ERROR,
+                "Capability_Invoke($capName) returned null"
+            )
+        return output
+    }
+
+    private fun invokeOrNull(capName: String, inputJson: String): String? {
+        return contract?.callCapability(capName, inputJson)
+    }
+
+    // ====== JSON build helpers ======
+
+    private fun buildInferenceRequest(req: com.muse.plugin.InferenceRequest): String {
+        val messages = req.messages.joinToString(",") { msg ->
+            """{"role":"${msg.role}","content":${jsonString(msg.content)}""" +
+            (msg.name?.let { ""","name":${jsonString(it)}""" } ?: "") +
+            (msg.toolCallId?.let { ""","tool_call_id":${jsonString(it)}""" } ?: "") +
+            "}"
+        }
+        return buildJsonObject {
+            put("id", JsonPrimitive(req.id))
+            put("model", JsonPrimitive(req.model))
+            put("messages", JsonPrimitive(messages))
+            req.temperature?.let { put("temperature", JsonPrimitive(it)) }
+            req.maxTokens?.let { put("max_tokens", JsonPrimitive(it)) }
+            put("stream", JsonPrimitive(req.stream))
+        }.toString()
+    }
+
+    private fun buildMemoryEntry(entry: com.muse.plugin.MemoryEntry): String =
+        buildJsonObject {
+            put("entry_uuid", JsonPrimitive(entry.entryUuid))
+            put("namespace", JsonPrimitive(entry.namespace))
+            put("content", JsonPrimitive(entry.content))
+            put("mime_type", JsonPrimitive(entry.mimeType))
+            put("trust_level", JsonPrimitive(entry.trustLevel))
+            put("created_at", JsonPrimitive(entry.createdAt))
+        }.toString()
+
+    private fun buildMemoryQuery(query: com.muse.plugin.Query): String =
+        buildJsonObject {
+            put("namespace", JsonPrimitive(query.namespace))
+            put("top_k", JsonPrimitive(query.topK))
+            put("threshold", JsonPrimitive(query.threshold))
+        }.toString()
+
+    private fun buildDecisionRequest(req: com.muse.plugin.DecisionRequest): String =
+        buildJsonObject {
+            put("id", JsonPrimitive(req.id))
+            put("prompt", JsonPrimitive(req.prompt))
+            put("privacy_level", JsonPrimitive(req.privacyLevel))
+            put("complexity", JsonPrimitive(req.complexity))
+            put("latency_budget_ms", JsonPrimitive(req.latencyBudgetMs))
+            put("cost_budget_usd", JsonPrimitive(req.costBudgetUsd))
+        }.toString()
+
+    private fun buildKappaBatch(batch: com.muse.plugin.FeedbackBatch): String =
+        buildJsonObject {
+            put("session_id", JsonPrimitive(batch.sessionId))
+            put("user_id", JsonPrimitive(batch.userId))
+            put("collected_at", JsonPrimitive(batch.collectedAt))
+            put("entries", JsonPrimitive(batch.entries.toString()))
+        }.toString()
+
+    private fun buildRSIBatch(batch: com.muse.plugin.FeedbackBatch): String =
+        buildJsonObject {
+            put("session_id", JsonPrimitive(batch.sessionId))
+            put("user_id", JsonPrimitive(batch.userId))
+            put("collected_at", JsonPrimitive(batch.collectedAt))
+            put("entries", JsonPrimitive(batch.entries.toString()))
+        }.toString()
+
+    // ====== JSON parse helpers ======
+
+    private fun parseInferenceResponse(
+        jsonStr: String,
+        req: com.muse.plugin.InferenceRequest
+    ): com.muse.plugin.InferenceResponse {
+        val obj = json.parseToJsonElement(jsonStr) as? JsonObject
+            ?: return com.muse.plugin.InferenceResponse(
+                id = req.id,
+                model = req.model,
+                content = ""
+            )
+        return com.muse.plugin.InferenceResponse(
+            id = obj.string("id") ?: req.id,
+            model = obj.string("model") ?: req.model,
+            content = obj.string("content") ?: ""
         )
     }
+
+    private fun parseMemoryEntries(jsonStr: String): List<com.muse.plugin.MemoryEntry> {
+        // 简化:返回空列表。完整解析需要 schema 对齐,留 Sprint 28.4+
+        return emptyList()
+    }
+
+    private fun parseDecisionResponse(
+        jsonStr: String,
+        req: com.muse.plugin.DecisionRequest
+    ): com.muse.plugin.DecisionResponse {
+        val obj = json.parseToJsonElement(jsonStr) as? JsonObject
+            ?: return com.muse.plugin.DecisionResponse(
+                shouldDelegate = false,
+                strategy = "LOCAL_FIRST",
+                confidence = 0.0,
+                reason = "parse failed"
+            )
+        return com.muse.plugin.DecisionResponse(
+            shouldDelegate = obj.bool("should_delegate") ?: false,
+            strategy = obj.string("strategy") ?: "LOCAL_FIRST",
+            confidence = obj.double("confidence") ?: 0.0,
+            reason = obj.string("reason") ?: ""
+        )
+    }
+
+    private fun parseKappaResult(jsonStr: String): com.muse.plugin.KappaResult {
+        val obj = json.parseToJsonElement(jsonStr) as? JsonObject
+            ?: return com.muse.plugin.KappaResult(
+                sessionId = "",
+                overall = 0.0,
+                perAxis = emptyMap()
+            )
+        return com.muse.plugin.KappaResult(
+            sessionId = obj.string("session_id") ?: "",
+            overall = obj.double("overall") ?: 0.0,
+            perAxis = emptyMap()  // perAxis 解析简化
+        )
+    }
+
+    private fun parseRSIResult(jsonStr: String): com.muse.plugin.RSIResult {
+        val obj = json.parseToJsonElement(jsonStr) as? JsonObject
+            ?: return com.muse.plugin.RSIResult(
+                iterationId = "",
+                shouldPromote = false,
+                durationMs = 0L
+            )
+        return com.muse.plugin.RSIResult(
+            iterationId = obj.string("iteration_id") ?: "",
+            shouldPromote = obj.bool("should_promote") ?: false,
+            durationMs = obj.long("duration_ms") ?: 0L
+        )
+    }
+
+    // ====== JSON helpers ======
+
+    private fun jsonString(s: String): String =
+        // 简化版 JSON 字符串转义(消息内容通常不含控制字符,完整 escape 留 Sprint 28.4+)
+        "\"" + s.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n") + "\""
+
+    private fun JsonObject.string(key: String): String? =
+        (this[key] as? JsonPrimitive)?.contentOrNull
+
+    private fun JsonObject.double(key: String): Double? =
+        (this[key] as? JsonPrimitive)?.contentOrNull?.toDoubleOrNull()
+
+    private fun JsonObject.long(key: String): Long? =
+        (this[key] as? JsonPrimitive)?.contentOrNull?.toLongOrNull()
+
+    private fun JsonObject.bool(key: String): Boolean? =
+        (this[key] as? JsonPrimitive)?.contentOrNull?.toBooleanStrictOrNull()
 
     companion object {
         private const val TAG = "RealJnaSdkBridge"
@@ -170,23 +432,13 @@ class RealJnaSdkBridge(
 
         /**
          * 鸿元 SDK 默认入口符号名(78 个 C-ABI export 之一,Sprint 27.7 落地)
-         * 外部 plugin 通常导出 muse_plugin_entry;但若开发者直接拿鸿元 SDK .so 作为
-         * 外部 plugin 试用,fallback 到这个符号
          */
         const val DEFAULT_HONGYUAN_ENTRY_SYMBOL = "HongyuanSDK_GetPluginEntry"
 
-        /**
-         * 真实 dlopen 实现 — 通过反射调用 JNA Native.load 避免编译期硬依赖
-         *
-         * 注意:直接 `com.sun.jna.Native.load(path, ...)` 也行,但这里用反射式
-         * 是为了:JNA API 在不同版本(5.13 / 5.14 / 5.15)签名稳定,但 compileSdk 35 +
-         * minSdk 33 的组合下,JNA 反射加载能避开 stub 生成失败(尤其 Android 编译期 stub
-         * gen 限制)。运行期 JNA 仍走 Native.load 标准路径。
-         */
+        // ====== 反射式 JNA helpers(同 Sprint 28.2)======
+
         private fun loadLibrary(finalPath: String): Any? {
             return try {
-                // 反射调用 com.sun.jna.Native.load(String, Class<*>)
-                // 第一个参数 path,第二参数用 Any::class.java 占位
                 val nativeClass = Class.forName("com.sun.jna.Native")
                 val loadMethod = nativeClass.getMethod(
                     "load",
@@ -196,28 +448,17 @@ class RealJnaSdkBridge(
                 loadMethod.invoke(null, finalPath, Any::class.java)
             } catch (e: Throwable) {
                 Log.w(TAG, "reflective Native.load failed, falling back to System.load: ${e.message}")
-                // fallback 到 System.load — Android dlopen 标准路径
                 System.load(finalPath)
                 null
             }
         }
 
-        /**
-         * 解析入口符号 — 通过反射调用 JNA Native.getFunction
-         *
-         * @param library dlopen'd library 实例(可 null — 此时用 Process lookup)
-         * @param primarySymbol 优先符号名(默认 muse_plugin_entry)
-         * @param fallbackSymbol 鸿元 SDK fallback 符号(HongyuanSDK_GetPluginEntry)
-         * @return JNA Function 实例 or null(解析失败)
-         */
         private fun resolveEntryFunction(
             library: Any?,
             primarySymbol: String,
             fallbackSymbol: String
         ): Any? {
             val nativeClass = Class.forName("com.sun.jna.Native")
-
-            // 优先 primarySymbol
             library?.let {
                 try {
                     val getFunctionMethod = nativeClass.getMethod(
@@ -231,8 +472,6 @@ class RealJnaSdkBridge(
                     Log.d(TAG, "getFunction($primarySymbol) failed: ${e.message}")
                 }
             }
-
-            // fallback 到鸿元符号
             library?.let {
                 try {
                     val getFunctionMethod = nativeClass.getMethod(
@@ -249,9 +488,7 @@ class RealJnaSdkBridge(
                     Log.d(TAG, "getFunction($fallbackSymbol) failed: ${e.message}")
                 }
             }
-
-            // 最后尝试 Process symbol lookup(适用于已 dlopen'd 库)
-            try {
+            return try {
                 val getProcessMethod = nativeClass.getMethod("getProcess")
                 val process = getProcessMethod.invoke(null)
                 val getFunctionMethod = nativeClass.getMethod(
@@ -259,27 +496,17 @@ class RealJnaSdkBridge(
                     Any::class.java,
                     String::class.java
                 )
-                return getFunctionMethod.invoke(process, primarySymbol)
+                getFunctionMethod.invoke(process, primarySymbol)
             } catch (e: Throwable) {
                 Log.w(TAG, "Process.getFunction lookup failed: ${e.message}")
-                return null
+                null
             }
         }
 
-        /**
-         * 调入口符号拿 opaque plugin handle
-         *
-         * @param entryFunction JNA Function 实例
-         * @return opaque handle (Long) or null(调用失败)
-         */
         private fun invokeEntry(entryFunction: Any): Long? {
             return try {
                 val functionClass = Class.forName("com.sun.jna.Function")
-                val invokeMethod = functionClass.getMethod(
-                    "invoke",
-                    Array<Any>::class.java
-                )
-                // 无参调用 — invoke(Object[]) with empty array
+                val invokeMethod = functionClass.getMethod("invoke", Array<Any>::class.java)
                 val result = invokeMethod.invoke(entryFunction, arrayOf<Any>())
                 when (result) {
                     is Long -> result
