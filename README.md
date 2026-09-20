@@ -19,11 +19,11 @@
 
 ## 三端原生
 
-| 端 | 技术栈 | 核心定位 |
-|-----|------|----------|
-| `android/` | 纯 Android 原生（Kotlin + Jetpack Compose） | 任务发布、快速对话、跨端协同 |
-| `ios/` | 纯 iOS 原生（Swift + SwiftUI） | 任务发布、快速对话、Apple 生态深度集成 |
-| `harmonyos/` | 纯 HarmonyOS 原生（ArkTS + ArkUI） | 任务发布、快速对话、分布式流转 |
+| 端 | 技术栈 | 核心定位 | 当前状态(2026-09-20) |
+|-----|------|----------|---|
+| `android/` | 纯 Android 原生（Kotlin + Jetpack Compose） | 任务发布、快速对话、跨端协同 | ✅ 20 module + 193M APK + 真 JNA 46/46 |
+| `ios/` | 纯 iOS 原生（Swift + SwiftUI） | 任务发布、快速对话、Apple 生态深度集成 | 🟡 16 swift 文件 / 1862 行(骨架,无 xcodebuild) |
+| `harmonyos/` | 纯 HarmonyOS 原生（ArkTS + ArkUI） | 任务发布、快速对话、分布式流转 | ⏳ 仅 README |
 
 > **不使用 Flutter / React Native / 任何跨平台框架**——三端各自原生实现，最大化利用各平台原生能力与隐私 API。
 
@@ -41,9 +41,13 @@
 
 ## 本地推理
 
-- **Phi-3-mini** (3.8B) - 移动端快速响应
-- **Qwen2.5** (7B) - 日常对话
-- **Llama3.2** (70B) - 桌面端深度推理
+| 模型 | 量化 | 设备 | 状态 |
+|------|------|------|------|
+| **Qwen3-1.7B-Instruct** | Q4 | 端侧首选(手机/平板) | ✅ Sprint 27 Plugin SPI 锁定 |
+| **Qwen3.8-27B-EfficientThink-DFlash2** | Q4_K_M | 桌面端(深度推理) | ✅ M2-Phase-E 决策 |
+| **端侧 LoRA 自训练** | 数据不是模型 | 全部平台 | ✅ `feedback-lora-training-is-allowed-on-device`(LoRA 是数据不是模型,Promoter/Trainer/Signer 在 GrandSource,Muse 端只 consumer) |
+
+云端推理(cloud_path)需用户显式 opt-in,GranularConsent 默认全 off;PRIVATE 人格强制禁云。
 
 ## 一句话
 

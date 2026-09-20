@@ -1,5 +1,7 @@
 # 灵犀 (Muse) 运行配置骨架
-# 对应 SPEC.md §3/§6/§7/§10;字段随里程碑逐步启用,未启用项以注释保留
+# 对应 SPEC.md §3/§6/§7/§10 + Sprint 27 Plugin SPI;
+# 字段随里程碑逐步启用,未启用项以注释保留
+# 最后更新:2026-09-20(Sprint 28.1 收口)
 
 schema_version: 1
 
@@ -16,32 +18,62 @@ crypto:
   keystore: platform        # Android Keystore / iOS Keychain / HUKS
   aead: tink-aes256-gcm
   db_encryption: sqlcipher
-  recovery: bip39-phrase
+  recovery: bip39-phrase   # M4.5-B Argon2id + BIP39 + SaaSKeyWrapper 实装
 
 inference:
   router:
-    fast_path: local-llamacpp
-    orchestration_path: hongyuan-agent-run
-    cloud_path: disabled    # 用户显式开启才生效;PRIVATE 人格强制禁用
+    fast_path: local-llamacpp    # Sprint 27 :core:llama v0.4.0 实装
+    orchestration_path: hongyuan-agent-run  # Sprint 26 G 项 thin forward
+    cloud_path: disabled         # 用户显式开启才生效;PRIVATE 人格强制禁用
   local:
-    model_dir: ./models     # 权重不入 git(.gitignore)
+    model_dir: ./models          # 权重不入 git(.gitignore)
     models:
-      quick: phi-3-mini-3.8b-q4
-      daily: qwen2.5-7b-q4  # 视设备内存启用
+      quick: qwen3-1.7b-instruct-q4       # 端侧首选,Sprint 27 Plugin SPI 锁定
+      daily: qwen3.8-27b-dflash2-Q4_K_M   # 桌面端,per CHANGELOG M2-Phase-E
   cloud:                    # cloud_path 启用时才读取
     endpoint: ""
     metering: true          # 上报仅计数,无内容(SPEC §7)
 
+# Hongyuan 基座消费(Sprint 25-28.1 累计)
 hongyuan:
-  aar: com.hongyuan:sdk:40.x
+  aar_version: v45.32-sprint28.1   # 当前 Muse 端 pinned
+  aar_sha256: "59b7636d17d50473e8fcd086b01219ed831eb1a850e3d651574b9f73403591fa"
+  aar_size: 30MB                   # arm64-v8a 9.7M + x86_64 20.2M 内嵌
+  c_abi_exports: 78                # 黄金契约 77/77 + Sprint 28.1 PluginEntry 1 = 78
   sandbox_mode: true
-  llm_guard: true           # 基座 L13 prompt-injection 防御随启
+  llm_guard: true                  # 基座 L13 prompt-injection 防御随启
 
+# Plugin SPI(Sprint 27 主框架 + Sprint 28.1 PluginManager)
+plugin:
+  enabled: true
+  default: builtin                # DefaultPlugin(SDK 自身)永为 fallback
+  external: opt-in                # 外部 plugin 需 PluginManager.RegisterExternal 显式注册
+  manifest_validation:
+    pubkey_pinned: true           # ed25519 公钥 pinned,Sprint 27 androidTest 验证
+    sha256_required: true
+  loader:
+    android: "Android delta loader (Sprint 28.2+ 排期)"
+    linux: "plugin.Open (Sprint 28.2-28.3)"
+    darwin: "embedded framework (Sprint 28.3-28.4)"
+    windows: "LoadLibrary (Sprint 28.4)"
+    ios: "embedded framework dlopen (Sprint 28.4-28.5)"
+
+# 端侧 LoRA 自训练(数据不是模型,见 feedback-lora-training-is-allowed-on-device.md)
+local_lora:
+  on_device: true                 # LoRA 自训练允许(数据)
+  trainer: "GrandSource pkg/localrsi"  # Promoter/Trainer/Signer 全部在 GrandSource
+  iOS: "CoreML MLUpdateTask (Sprint 27.14+ 骨架)"
+  Android: "TFLite/ONNX (待 Sprint 28.6+)"
+
+# Cloud Sync(Sprint 27.10 privacy-first + Sprint 27.12 CloudSyncController)
 sync:
   enabled: false            # M4 起;云端零知识,仅密文(SPEC §9)
-  endpoint: ""              # muse-cloud 地址
+  endpoint: ""              # muse-cloud v40.7.0 地址
   push_interval_sec: 300
   conflict_policy: lamport-deviceid
+  consent:
+    default: all-off        # GranularConsent 默认全 off-opt-in
+    granular: envelope-level
 
 cloud_auth:
   token_refresh_min: 15     # access TTL(分)

@@ -67,16 +67,20 @@
 
 ## 📋 实施路线图
 
-按 [`../SPEC.md §11`](../SPEC.md#11-里程碑) 的里程碑顺序：
+按 [`../SPEC.md §11`](../SPEC.md#11-里程碑) 的里程碑顺序（2026-09-20 状态）：
 
 | 阶段 | 目标 | 当前状态 | 关键产物位置 |
 |---|---|---|---|
 | **M0** | 基座 AAR 冒烟通过 | ✅ 完成（2026-09-07） | `GrandSource/dist/hongyuan-sdk.aar` |
-| **M1** | 安卓骨架 + Compose 壳 + 接 AAR | ⏳ 待启动 | 将在 `android/` 下生成 |
-| **M2** | 最小闭环：断网完成带记忆对话 | ⏳ 待启动 | 详见 [`MVP_PATH.md`](MVP_PATH.md) |
-| **M3** | 加密完善 + 隐私测试 | ⏳ 待启动 | 详见 [`architecture/crypto-spec.md`](architecture/crypto-spec.md) |
-| **M4** | muse-cloud MVP + 安卓 sync 客户端 | 🟡 云侧 ✅ / 端侧 ⏳ | 云侧：`MuseCloud/` v40.6.0；端侧：见 [`api-protocol.md`](api-protocol.md) |
-| **M5** | iOS / HarmonyOS 复刻 | ⏳ 远期 | `ios/`、`harmonyos/` 当前为空 |
+| **M1** | 安卓骨架 + Compose 壳 + 接 AAR | ✅ 完成（2026-09-07） | 9 module → 20 module(`android/`) |
+| **M2** | 最小闭环：断网完成带记忆对话 | ✅ 完成（2026-09-08） | `feature/chat` + `feature/persona` + `MemoryRepository` |
+| **M3** | 加密完善 + 隐私测试 | ✅ 完成（2026-09-09） | `:core:crypto` Argon2id + BIP39 + SaaSKeyWrapper + `:core:memory` SQLCipher |
+| **M4** | muse-cloud MVP + 安卓 sync 客户端 | ✅ 双侧完成（云 09-09,端 09-17） | 云：`MuseCloud/` v40.7.0;端：`:feature:sync` + `:core:plugin/cloud` |
+| **M5** | iOS / HarmonyOS 复刻 | 🟡 iOS 骨架（09-16）/ HarmonyOS ⏳ | `ios/MuseApp/` + `ios/MuseCore/` 16 文件 1862 行;`harmonyos/` 仅 README |
+| **Sprint 27** | Plugin SPI + Local RSI Engine | ✅ 完成（2026-09-16） | `:core:plugin/` 13 文件 + 116 测试用例 + Ed25519 androidTest |
+| **Sprint 27.10+27.12+27.13** | Cloud Sync 隐私优先 + Self-reflection | ✅ 完成（2026-09-16） | `:core:plugin/cloud/` + `:feature:settings/SelfReflection` |
+| **Sprint 27.14+27.15** | iOS CoreML LoRA cgo + Compose CloudSync UI | 🟡 iOS 骨架入栈 | `ios/MuseCore/MuseCoreLoRA` + `MuseCoreRSI` + `MuseCorePlugin` |
+| **Sprint 28.1** | PluginManager 接入 + RegisterExternal API | ✅ 完成（2026-09-18） | aar v45.32-sprint28.1 + 9 unit test |
 
 ---
 

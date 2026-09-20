@@ -6,6 +6,219 @@
 
 ## [Unreleased]
 
+### 🔧 v45.32 Sprint 28.1 — PluginManager 接入(PluginEntry C-ABI 单例化)(2026-09-18)
+
+**目标**:Sprint 27.7 PluginEntry hardcode 演进为 PluginManager 单例 + `RegisterExternal(plugin)` API,允许外部 plugin 在 runtime 替换 DefaultPlugin,而 DefaultPlugin 仍是 fallback(SDK 自身永为可用 entry)。鸿元侧 `sdkshared/plugin_manager.go` 174 行 + 9 unit test,Muse 侧 envelope shape 新增 `type: builtin|external` 字段。
+
+**核心改动**:
+
+| 文件 | 类型 | 改动 |
+|---|---|---|
+| `android/core/hongyuan/libs/hongyuan-sdk.aar` | 升级 | v45.32-sprint28.1(sha256 `59b7636d…91fa`,30MB,**78 C-ABI exports**) |
+| `android/core/hongyuan/libs/HONGYUAN_AAR_SHA256.txt` | 升级 | sha256 + 历史版本说明 + 校验命令 |
+| `android/core/plugin/src/main/java/com/muse/plugin/PluginManager.kt` | 重构 | Sprint 27.7 hardcode → PluginManager 单例 + `RegisterExternal(plugin)` API;envelope 字段 `type: builtin\|external` |
+
+**Pitfall 固化**:
+
+1. **外部 plugin 失败不破坏 PluginEntry C-ABI**:`HongyuanSDK_GetPluginEntry` 始终返回非 nil(外部失败时 fallback DefaultPlugin),契约面不退化
+2. **PluginManager 单例进程级**:初始化一次,后续 RegisterExternal 替换实例;Get 拿到的 plugin 由 caller 自由调用(线程安全由 plugin 自身保证)
+3. **HostAPI 注入差异**:DefaultPlugin 用 nil 占位;外部 plugin Init() 时注入真 HostAPI
+
+**测试**:PluginManager 9 unit test(default/external/concurrent)+ Sprint 27.7 envelope test13 真 JNA round-trip(emulator **46/46 PASS** 不退化)。
+
+**已知保留问题(Sprint 28.2+ 6 项遗留)**:Android dlopen 外部 plugin / Linux `plugin.Open` / Darwin+Windows / iOS embedded framework / `example_plugin` SDK 样例 / 删 Deprecated 路径。
+
+---
+
+### 🔧 v45.32 Sprint 27.7 — PluginEntry 鸿元端真实现 + test13 envelope 验证(2026-09-18)
+
+**目标**:Sprint 27 Plugin SPI 主框架(契约 + Capability + HostAPI)完成后,**真实打通 PluginEntry C-ABI round-trip(emulator 真 JNA)**。PluginEntry 是 Muse ↔ 鸿元 的稳定入口符号(Sprint 27 §4.4 定义),test13 envelope 验证返回 `grandsource-default` 标识 DefaultPlugin。
+
+**核心改动**:
+
+| 文件 | 类型 | 改动 |
+|---|---|---|
+| `android/core/hongyuan/libs/hongyuan-sdk.aar` | 升级 | v45.32-sprint27.7(sha256 `b991cd97…72e`,77 C-ABI exports) |
+| `android/core/hongyuan/src/main/java/com/hongyuan/sdk/v45/JnaHongyuanPluginEntryClient.kt` | 新增 | `HongyuanSDK_GetPluginEntry(handle) → JSON envelope` 包装 |
+| `android/core/hongyuan/src/androidTest/java/com/hongyuan/sdk/v45/RealJnaLoadTest.kt` | 扩 instrumented | emulator 真 JNA 加载 test13:test01 `.so` 在 apk / test02 `System.loadLibrary` / test03 DualModelDecide 真 JNA / **test13 PluginEntry envelope 返回 `grandsource-default`** |
+| `android/core/hongyuan/src/test/kotlin/com/hongyuan/sdk/v45/JnaHongyuanPluginEntryClientTest.kt` | 新增 | 7 用例 unit test |
+
+**Pitfall 固化**:
+
+1. **PluginEntry 是 Go-side goroutine 入口**:鸿元端 `PluginEntry()` 返回 `*DefaultPlugin`,Muse 端通过 `GetPluginEntry(handle)` 拿 envelope JSON,字段 `name/version/capabilities/type` 反序列化;不要尝试在 Muse 端实例化 Go 类型
+2. **envelope shape 跨 sprint 兼容**:Sprint 27.7 仅 `name/version/capabilities`,Sprint 28.1 加 `type` 字段(向后兼容)
+
+**测试**:`RealJnaLoadTest` 4 个 instrumented testcase 全过(emulator-5554 arm64-v8a)+ 7 unit test on JVM。
+
+---
+
+### 🔧 v45.32 Sprint 27.14+27.15 — iOS CoreML LoRA cgo 骨架 + Compose CloudSync/SelfReflection UI (2026-09-16)
+
+**目标**:iOS 端首次骨架入库(双 sprint 单 commit)—— CoreML LoRA cgo 桥 16 文件 + Compose UI 集成 CloudSync/SelfReflection(Android 同步可见)。**无真机验证**,纯源代码 + SPM Package.swift 占位。
+
+**核心改动**:
+
+| 文件 | 类型 | 改动 |
+|---|---|---|
+| `ios/MuseApp/Sources/MuseApp.swift` | 新增 | 43 行 SwiftUI `@main` 入口 |
+| `ios/MuseCore/Sources/MuseCoreLoRA/*.swift` | 新增 | 7 文件 622 行:CoreML LoRA cgo 桥 + Capability 抽象(`CLoRABridge` / `CoreMLLoRATrainer` / `LoRAAdapter` / `LoRAHyperParams` / `LoRATrainerFactory` / `LoRATrainingCapability` / `MockLoRATrainer`) |
+| `ios/MuseCore/Sources/MuseCoreRSI/*.swift` | 新增 | 4 文件 549 行:`SelfReflectionService` / `ReflectionEngine` / `AdjustmentPolicy` / `DecisionLog` |
+| `ios/MuseCore/Sources/MuseCorePlugin/MuseCorePluginManager.swift` | 新增 | 132 行,Plugin SPI iOS 侧镜像 |
+| `ios/MuseCore/Tests/` | 新增 | 3 文件 516 行 Swift Testing |
+| `ios/Package.swift` | 新增 | SPM 配置,`swift package resolve` 待跑 |
+
+**Pitfall 固化**:
+
+1. **CoreML MLUpdateTask 限制**:iOS 16+ 才支持 device-only 训练,iOS 17+ 才支持 adapter-to-device Learning;`CLoRABridge` 当前 stub 走 MLUpdateTask,真机需 iOS 17+
+2. **cgo 跨语言桥**:CoreML ↔ Swift 走 `@_silgen_name` 或 C 头文件,实测前不应假设编译链路通
+3. **iOS SPM 与 Android Gradle 不互通**:Package.swift 列目标但模块版本与鸿元 SDK 解耦(待 Sprint 28.2+ 引入 shared C-ABI .xcframework)
+
+**已知保留问题**:`xcodebuild -scheme Muse -destination 'platform=iOS Simulator,name=iPhone 15'` 未跑,真机 Sprint 28.4+ 补。
+
+---
+
+### 🔧 v45.32 Sprint 27.13 — Self-reflection 模块(本地决策回顾 + 安全自动调节)(2026-09-16)
+
+**目标**:本地决策回顾回路(Recommendation 接受/拒绝反馈 → DecisionLog → AdjustmentPolicy 自动调参),安全护栏(κ 度量低于阈值时回滚上次调节)。所有数据加密落本地 SecureStore,与 cloud 推送解耦。
+
+**核心改动**:
+
+| 文件 | 类型 | 改动 |
+|---|---|---|
+| `android/core/plugin/src/main/java/com/muse/plugin/rsi/DecisionLog.kt` | 新增 | 本地加密决策日志 |
+| `android/core/plugin/src/main/java/com/muse/plugin/rsi/AdjustmentPolicy.kt` | 新增 | κ-driven 安全调节策略 |
+| `android/feature/settings/.../SelfReflectionViewModel.kt` | 新增 | Compose UI 触发 self-reflection |
+| `android/feature/settings/.../SelfReflectionViewModelTest.kt` | 新增 | 8 用例,`392948c` 修 4 untracked bug 后 33/33 PASS |
+
+**Pitfall 固化**:
+
+1. **本地决策回顾不依赖云端**:即便 `cloud_path: disabled` 也能跑 self-reflection(数据本地加密,与 muse-cloud sync 解耦)
+2. **安全护栏 = κ < threshold 自动回滚**:AdjustmentPolicy 触发回滚到上版本 RSIPromoter JSON(不是 plugin 代码),符合 `feedback-rsi-engine-must-be-in-grandsource-base` 硬性要求
+3. **SelfReflectionViewModel 隐藏 4 个 untracked bug**:`392948c` 顺手清(8 binding 漏更,33/33 PASS)
+
+**测试**:SelfReflectionViewModelTest 8 用例 + DecisionLog/AdjustmentPolicy 16 用例 + 顺带清 4 个 binding 漏更。
+
+---
+
+### 🔧 v45.32 Sprint 27.12 — CloudSyncController + UI integration design (2026-09-16)
+
+**目标**:CloudSyncController 设计(装配 CloudConfig + CloudSyncManager + CloudAuditLog 到 Muse UI),Settings → Cloud sync 区域 UI 集成设计稿落地。M3+ 阶段接入真 controller。
+
+**核心改动**:
+
+| 文件 | 类型 | 改动 |
+|---|---|---|
+| `docs/CloudSync-UI-Integration-Design.md` | 新增 | 267 行 UI 集成设计(`Sprint 27.12 实装记录`) |
+| `docs/CloudSync-Settings-Design.md` | 新增 | 451 行 Settings UI 设计(`v1.0 | 2026-09-15`) |
+
+**已知保留问题**:Controller 实装待 Sprint 27.13+ 与 27.10 cloud push 集成后落地。
+
+---
+
+### 🔧 v45.32 Sprint 27.11 — LoRA Apply + Training Capabilities Mock (2026-09-16)
+
+**目标**:端侧 LoRA 自训练能力抽象(`LoRATrainingCapability`) + Mock trainer(`MockLoRATrainer`),不实装真训练,只把 Capability 接口契约冻结,为 Sprint 27.14+ iOS CoreML LoRA 准备 Kotlin 端 mirror。
+
+**核心改动**:
+
+| 文件 | 类型 | 改动 |
+|---|---|---|
+| `android/core/plugin/src/main/java/com/muse/plugin/rsi/LoRA*.kt` | 新增 | `LoRATrainingCapability` / `MockLoRATrainer` |
+| `android/core/plugin/src/test/java/com/muse/plugin/rsi/LoRATest.kt` | 新增 | 14 用例,Mock trainer round-trip |
+
+**Pitfall 固化**:
+
+1. **LoRA 是数据不是模型**(`feedback-lora-training-is-allowed-on-device`):端侧 LoRA 自训练允许,但"自进化 ≠ 本地训练";Promoter/Trainer/Signer 在 GrandSource,Muse 端只 consumer
+2. **Mock trainer 必须返回 contract(信) `should_apply: false`**:真模型训练跑起来为 false(走 GrandSource 端 Trainer),Mock 仅验证 Capability 调用链通
+
+**已知保留问题**:iOS CoreML 真 trainer 等 Sprint 27.14+ 真机验证。
+
+---
+
+### 🔧 v45.32 Sprint 27.10 — Cloud push(privacy-first, Kotlin 端)(2026-09-16)
+
+**目标**:Cloud push 实现(隐私优先 + GranularConsent 默认 off-opt-in),CloudSyncController 后端 CloudSyncManager + CloudAuditLog 装配,运营追溯 7 天内推送记录。**默认 cloud_path: disabled**,用户必须显式 enable 才走 cloud。
+
+**核心改动**:
+
+| 文件 | 类型 | 改动 |
+|---|---|---|
+| `android/core/plugin/src/main/java/com/muse/plugin/cloud/*` | 新增 | CloudConfig / CloudSyncManager / CloudAuditLog / GranularConsent(默认 off) |
+| `android/core/plugin/src/test/java/com/muse/plugin/cloud/*` | 新增 | `CloudPrivacyTest` 21 用例 + `CloudSyncControllerTest` 16 用例 |
+| `docs/CloudSync-Architecture-v1.md` | 新增 | 366 行架构 + wire protocol(`Sprint 27.10`) |
+
+**Pitfall 固化**:
+
+1. **GranularConsent 默认全 off-opt-in**(`feedback-cloud-default-off-opt-in`):CloudConfig.DisallowCloud = true 默认开启,任何字段单独 opt-in,颗粒度到 SyncEnvelope level
+2. **CloudSyncManager → muse-cloud 而非 controller 上云**:Manager 走 CloudSyncApi → muse-cloud v40.7.0;Controller 只决定"何时调" + "失败回滚"
+3. **运营追溯 CloudAuditLog 落本地,不依赖云**:所有 cloud push 落本地加密日志,运营可回看 7 天内推送记录(无云依赖)
+4. **envelope 协议对齐 muse-cloud v40.7.0**:wire format v1.1/v1.2(`encrypted_deks` Map + `ct_nonce` 双 nonce),端 ↔ 端 X25519 信封加密
+
+**测试**:`CloudPrivacyTest` 21 用例 + `CloudSyncControllerTest` 16 用例 = 37 累计。
+
+---
+
+### 🔧 v45.32 Sprint 27 — Plugin SPI + Local RSI Engine 主框架(2026-09-16)
+
+**目标**:Muse ↔ 鸿元基座 完整 Plugin SPI 契约层,`MusePlugin` 顶层接口 + 9 个 Capability 子接口 + HostAPI 反向调用,与 GrandSource `sdkshared/plugin_contract.go` 一一对应。`LocalRSIEngine` 接入,RSI L1 主路径在 GrandSource `pkg/localrsi/`(满足 `feedback-rsi-engine-must-be-in-grandsource-base` 硬性要求)。
+
+**核心改动**:
+
+| 文件 | 类型 | 改动 |
+|---|---|---|
+| `android/core/plugin/build.gradle.kts` | 新增 | namespace `com.muse.plugin`,minSdk 升 33 for EdEC API(`b702af6`) |
+| `android/core/plugin/src/main/java/com/muse/plugin/*.kt` | 新增 | 契约层 13 文件:`Capability` / `InferenceCapability` / `MemoryCapability` / `DecideCapability` / `KappaCapability` / `RSIv1Capability` / `HostAPI` / `PluginManifest` / `PluginException` / `VersionMatcher` 等 |
+| `android/core/plugin/src/main/java/com/muse/plugin/rsi/LocalRSIEngine.kt` | 新增 | RSI L1 薄包装,只调 `rsiCapability.iterate(batch)`,不编 |
+| `android/core/plugin/src/test/java/com/muse/plugin/*.kt` | 新增 | 14 测试套:`CapabilityMockTest` / `PluginManifestTest` / `VersionMatcherTest` / `LocalRSIEngineTest` / `UserModelManagerTest` 等 |
+| `android/core/plugin/src/androidTest/java/com/muse/plugin/verify/Ed25519AndroidTest.kt` | 新增 | emulator-validated Ed25519 signer |
+| `android/core/plugin/src/test/java/com/muse/plugin/verify/Ed25519SignerTest.kt` | 新增 | 8 用例 ed25519 round-trip |
+| `docs/Plugin-SPI-Architecture.md` | 新增 | 3445 行 Plugin SPI 架构 v1.2 |
+| `docs/Plugin-SPI-Design-Intent.md` | 新增 | 567 行设计意图书 |
+| `docs/iOS-Plugin-Loader-Design-Note.md` | 新增 | 126 行 iOS Loader 设计 |
+
+**Pitfall 固化**:
+
+1. **Plugin SPI 契约 Major.Minor 强兼容,Patch 自由**:1.0 → 1.5 Muse 不需改代码;2.0 引入破坏性变更需主动适配
+2. **Promoter/Trainer/Signer 全部在 GrandSource**(`feedback-rsi-engine-must-be-in-grandsource-base`):Muse `LocalRSIEngine` 是薄包装,只调 `RSIv1Capability.Iterate()`,不编 Promoter 逻辑
+3. **Ed25519 签名 + sha256 完整性**(`feedback-rsi-engine-must-be-in-grandsource-base`):每个 SDK 版本有 Manifest + ed25519 签名,Muse 端 pinned 公钥,`Artifact` 字段含 `sha256/ed25519_sig/ed25519_pubkey/size_bytes/platform`
+4. **Plugin Entry Symbol 约定**:Go plugin 用 `PluginEntry()`,C-ABI 用 `muse_plugin_entry()`,返回 opaque pointer
+5. **iOS App Store 合规 = Embedded Framework 热切换**:`dlopen` bundle 外代码禁止,但允许 dlopen bundle 内 embedded framework;RSI 产物本身就是数据(JSON / CoreML / WASM),不违反 App Store 政策
+
+**测试**:Plugin SPI 14 测试套 = 116 用例(Sprint 27 全部累计)。Ed25519 androidTest 真机(emulator-5554)验证。
+
+---
+
+### 🔧 v45.32 Sprint 27 P0 — AutoTune Scheduler + LocalRSIEngine + emulator e2e(2026-09-17)
+
+**目标**:鸿元 Sprint 27 P0-1 AutoTune Scheduler(本地决定 / timer / 鸿元推送三模式)接入 `LocalRSIEngine`,`RSISchedulerService` 经 Hilt DI 注入 + 真 C-ABI 端到端(emulator-5554 验证)。黄金契约 100%(77/77):Sprint 22-23 补 8 binding + Sprint 27 补 25 binding + 9 wrapper 全对接。
+
+**核心改动**:
+
+| 文件 | 类型 | 改动 |
+|---|---|---|
+| `android/core/hongyuan/src/main/java/com/hongyuan/sdk/v45/JnaHongyuanAutoTuneClient.kt` | 新增 | `HongyuanSDK_TriggerAutoTune(handle, configJSON)` 包装 |
+| `android/core/hongyuan/src/main/java/com/hongyuan/sdk/v45/JnaHongyuanCognitiveOrchestratorClient.kt` | 新增 | Cognitive Orchestrator 编排 |
+| `android/core/hongyuan/src/main/java/com/hongyuan/sdk/v45/HongyuanV45Native.kt` | 扩 JNA | 25 新 binding + `JnaHongyuanDualModelExtrasClient` |
+| `android/core/hongyuan/src/main/java/com/hongyuan/sdk/v45/JnaHongyuanDualModelExtrasClient.kt` | 新增 | DualModelExtras 包装(9 wrapper) |
+| `android/core/hongyuan/src/androidTest/java/com/hongyuan/sdk/v45/RealJnaV45FullCoverageTest.kt` | 新增 | **黄金契约 100%(77/77)emulator 验证** |
+| `android/feature/settings/.../rsi/RSISchedulerService.kt` | 新增 | Hilt DI 注入 + 真 C-3 调用 |
+| `android/feature/settings/.../rsi/RSISchedulerServiceTest.kt` | 新增 | 8 用例 unit test |
+| `android/feature/settings/.../SettingsScreen.kt` | 扩 Compose | 加 settings 显示 trigger |
+| `android/feature/settings/.../SettingsViewModel.kt` | 扩 Compose | 加 settings VM 触发 trigger |
+| `android/app/src/androidTest/java/com/muse/app/HiltTestRunner.kt` | 新增 | Hilt + JUnit5 测试 runner |
+| `android/app/src/androidTest/java/com/muse/app/rsi/RSISchedulerServiceInstrumentedTest.kt` | 新增 | **emulator-5554 真 JNA 端到端**:2/2 PASS(HIL DI 注入 + 真 C-3 调用 + envelope 验证) |
+
+**Pitfall 固化**:
+
+1. **`RSISchedulerService` 必须 Hilt DI 注入**:`9620251` 修了 2 个历史 untracked bug — `HiltTestRunner` + emulator 真 JNA 验证链路通
+2. **黄金契约 100% 跨 sprint 累计**:Sprint 22-23 8 binding + Sprint 27 25 binding + 9 wrapper = 77/77,`906e217` + `dcf327a` 跨项目 CI 校验保证不停步
+3. **Ed25519 emulator 验证**:`2185438` 加 `Ed25519AndroidTest` 真机测试 + `Ed25519SignerTest` 8 用例 unit test
+4. **PluginEntry UnsatisfiedLinkError catch**:`e18056c` wrapper visibility 修 + catch 6 instrumentedTest
+
+**测试**:`RSISchedulerServiceTest` 8 用例 unit + `RSISchedulerServiceInstrumentedTest` 2/2 PASS emulator + 黄金契约 77/77 emulator + 25 新 binding + 9 wrapper + 顺带清 2 个历史 untracked bug。
+
+---
+
 ### 🔧 v45.29 Sprint 26.5 — GAP-4/12/13/14 Muse 端对接 + GAP-1 注释澄清 (2026-09-15)
 
 **目标**:Sprint 26 联调盘点列的 4 项"已知保留问题"全部解决(GAP-1/4/12/13/14)。

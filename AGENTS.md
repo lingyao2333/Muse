@@ -1,6 +1,6 @@
 # AGENTS.md
 
-灵犀（Muse）— 个人智慧伴侣：培育专属于你的"人格"，数据 100% 本地，**三端纯原生**（Android / iOS / HarmonyOS）协同，本地推理（Phi-3-mini / Qwen2.5 / Llama3.2）。
+灵犀（Muse）— 个人智慧伴侣：培育专属于你的"人格"，数据 100% 本地，**三端纯原生**（Android / iOS / HarmonyOS）协同，端侧推理（Qwen3-1.7B-Instruct Q4 / 桌面 Qwen3.8-27B-DFlash2 Q4_K_M）。
 
 > **2026-09-07 文档重整**:本文件已根据实际状态重写——所有"待填""TBD"占位替换为指向外部仓产物或下轮 PR 的位置;Open decisions 列表收窄为剩余未拍板项。
 
@@ -21,47 +21,56 @@
 
 ---
 
-## 现状盘点（截至 2026-09-07）
+## 现状盘点（截至 2026-09-20）
 
-### 已具备产物（外部仓）
+### 已具备产物（外部仓 + 仓内）
 
 | 产物 | 位置 | 状态 |
 |---|---|---|
-| HongyuanSDK.kt JNA 直连 | `../GrandSource/bindings/kotlin/HongyuanSDK.kt` | ✅ 70 个 C-ABI 导出全部映射(基座 v45.27 黄金契约面) |
-| hongyuan-sdk.aar | `../GrandSource/dist/hongyuan-sdk.aar` | ✅ 4.6MB |
-| libhongyuan-sdk-android.so | `../GrandSource/dist/` | ✅ arm64-v8a 9.2MB |
+| HongyuanSDK.kt JNA 直连 | `android/core/hongyuan/src/main/java/com/hongyuan/sdk/HongyuanSDK.kt` | ✅ **78 个 C-ABI 导出**全部映射(基座 v45.32-sprint28.1 黄金契约面) |
+| hongyuan-sdk.aar | `android/core/hongyuan/libs/hongyuan-sdk.aar` | ✅ **30MB**,sha256 `59b7636d17d50473e8fcd086b01219ed831eb1a850e3d651574b9f73403591fa` |
+| libhongyuan-sdk-android.so | 内嵌 aar | ✅ arm64-v8a 9.7M / x86_64 20.2M |
 | 桌面 JVM 冒烟测试 | `../GrandSource/sdkshared/smoke/` | ✅ 全绿 |
-| muse-cloud SaaS | `../MuseCloud/` v40.6.0 | ✅ 云侧 M4 完成,端侧待启动 |
+| muse-cloud SaaS | `../MuseCloud/` v40.7.0 | ✅ **M4 双侧**(云 + 端)完成,wire format v1.1/v1.2 |
+| Android 端完整架构 | `android/` | ✅ **20 module**(12 core + 7 feature + app),193M debug APK |
+| iOS 端骨架 | `ios/MuseApp/` + `ios/MuseCore/` | 🟡 **16 swift 文件 / 1862 行**(CoreML LoRA + RSI + Plugin),Package.swift 占位,无 xcodebuild |
+| HarmonyOS 端 | `harmonyos/` | ⏳ 仅 README,未启动 |
+| Desktop 端 | `desktop/` | ⏳ 0 字节空目录,独立规划 |
 
-### Muse 仓内部缺口
+### 测试覆盖(2026-09-20)
 
-| 项 | 状态 | 下一步 |
+| 维度 | 数量 | 状态 |
 |---|---|---|
-| `android/build.gradle.kts` 等 Gradle 工程 | ❌ 缺失 | M1 启动时生成 |
-| `android/core/hongyuan/` Kotlin 封装 | ❌ 缺失 | M1 启动时生成 |
-| `android/core/protocol/` data class | ❌ 缺失 | M2 启动时生成 |
-| `android/core/memory/` Room + SQLCipher | ❌ 缺失 | M2 启动时生成 |
-| `android/core/persona/` Persona Engine | ❌ 缺失 | M2 启动时生成 |
-| `android/core/inference/` Inference Router | ❌ 缺失 | M2 启动时生成 |
-| `android/feature/chat/` Compose UI | ❌ 缺失 | M2 启动时生成 |
-| 本地 llama.cpp 集成 | ❌ 缺失 | M2 启动时生成 |
-| `ios/` 全部 | ❌ 远期 | M5 |
-| `harmonyos/` 全部 | ❌ 远期 | M5 |
-| `desktop/` | ❌ 0 字节空 | 独立规划 |
+| 单元测试(JVM) | **416 用例 / 0 failure / 78 skipped**(skip 多为 SQLCipher x86_64 native lib) | ✅ |
+| Instrumented(emulator-5554 真机) | **48 用例 / 0 failure**(46 真 JNA + 2 Hilt DI 端到端) | ✅ |
+| C-ABI 黄金契约面 | **77/77 = 100%**(`906e217` + `dcf327a` 跨项目 CI) | ✅ |
+| Sprint 累计 commits | **36 commits 领先**;Sprint 26-28.1 全部入库 | ✅ |
 
-**详细差距清单 + 实施路径**:见 [`docs/MVP_PATH.md`](docs/MVP_PATH.md)。
+### Sprint 28+ 6 项遗留
+
+| # | 项 | 排期 |
+|---|---|---|
+| 1 | Android dlopen 外部 plugin | Sprint 28.2 |
+| 2 | Linux `plugin.Open` 实装 | Sprint 28.2-28.3 |
+| 3 | Darwin+Windows Loader | Sprint 28.3-28.4 |
+| 4 | iOS embedded framework dlopen | Sprint 28.4-28.5 |
+| 5 | `example_plugin` SDK 样例 | Sprint 28.3 |
+| 6 | 删 Deprecated 路径 | Sprint 28.5 |
+
+**详细差距清单 + 实施路径**:见 [`docs/MVP_PATH.md`](docs/MVP_PATH.md) + [`docs/Plugin-SPI-Architecture.md`](docs/Plugin-SPI-Architecture.md)。
 
 ---
 
 ## 三端 Setup 命令
 
-> **当前状态**:三端 Setup 命令尚未固化(对应栈选定后由 `developer` rein 填入)。下方为占位提示,实际命令由 M1 启动时沉淀。
+> **当前状态(2026-09-20)**:Android 已落地,iOS 骨架入栈但无 xcodebuild,HarmonyOS / Desktop 未启动。
 
 | 端 | Install | Dev / Build | Test | Lint |
 |---|---|---|---|---|
-| Android | JDK 17 + Gradle 8.4 + Android SDK 34(推荐 `E:\dev\` 安装,见 MVP_PATH) | `./gradlew :app:installDebug` / `./gradlew :app:assembleRelease` | `./gradlew test` | `./gradlew lint` |
-| iOS | TBD(SPM / CocoaPods,待 M5 启动时定) | `xcodebuild -scheme Muse -destination 'platform=iOS Simulator,name=iPhone 15'` | `xcodebuild test` | `swiftlint` |
-| HarmonyOS | TBD(hvigorw,待 M5 启动时定) | `hvigorw assembleHap --mode module -p product=default` | `hvigorw test` | `hvigorw lint` |
+| Android | JDK 17 + Gradle 8.4(已锁)+ Android SDK 34/35(推荐 `E:\dev\`) | `./gradlew :app:installDebug` / `./gradlew :app:assembleRelease` | `./gradlew test`(416 用例)+ `./gradlew connectedDebugAndroidTest`(48 instrumented) | `./gradlew lint`(已知 AGP 8.x `bundleDebugLocalLintAar` 限制,见 Pitfall) |
+| iOS | SPM(已定)+ Xcode 16+ + iOS 17 SDK | `xcodebuild -scheme Muse -destination 'platform=iOS Simulator,name=iPhone 15'`(**待跑**) | `swift test`(3 测试套 516 行已写,无 xcodebuild 记录) | `swiftlint`(未跑) |
+| HarmonyOS | TBD(hvigorw,未启动) | `hvigorw assembleHap --mode module -p product=default` | TBD | TBD |
+| Desktop | TBD(Tauri / Electron / 原生,独立规划) | TBD | TBD | TBD |
 
 ---
 
@@ -69,16 +78,18 @@
 
 | 路径 | 状态 | 用途 / 引用 |
 |---|---|---|
-| `README.md` | 已有 | 产品愿景 |
-| `SPEC.md` | 已有 | 技术规格(263 行,含 M0-M5 里程碑) |
-| `AGENTS.md` | 当前文件 | 协作规约 |
-| `CHANGELOG.md` | 已有 | 变更日志(M0 起步条目) |
-| `config/muse.yaml` | 骨架 | 运行配置(persona / memory / crypto / inference / sync) |
-| `docs/` | 新增 | 文档地图 + 架构专题 + MVP 路径 + API 协议 |
-| `.harness/` | 已有 | Orchestrator + 6 个 reins + 领域文档目录 |
-| `android/` `ios/` `harmonyos/` | 占位 README | 三端源码(待生成) |
-| `desktop/` | 0 字节 | 桌面端(独立规划) |
-| `设计图/` | 视觉素材 | 与开发无关 |
+| `README.md` | ✅ | 产品愿景(50 行) |
+| `SPEC.md` | ✅ | 技术规格(275 行,M0-M5 + Sprint 27+28.1 状态) |
+| `AGENTS.md` | ✅ | 当前文件,协作规约 |
+| `CHANGELOG.md` | ✅ | 变更日志(Sprint 26-28.1 完整,1484 行) |
+| `config/muse.yaml` | ✅ | 运行配置(48 行,含 plugin / local_lora section) |
+| `docs/` | ✅ | 文档地图 + 架构专题 + MVP 路径 + API 协议 + Plugin SPI spec(3445 行) |
+| `.harness/` | ✅ | Orchestrator + 5 个 reins + 2 领域文档(189+194 行) |
+| `android/` | ✅ | **20 module**(app + 12 core + 7 feature)193M debug APK,emulator 真 JNA 验证 |
+| `ios/` | 🟡 | **16 swift 文件 / 1862 行**(MuseApp + MuseCore{LoRA,RSI,Plugin}),无 xcodebuild 记录 |
+| `harmonyos/` | ⏳ | 仅 README 占位,未启动 |
+| `desktop/` | ⏳ | 0 字节空目录,独立规划 |
+| `设计图/` | ✅ | 视觉素材 + Product X 原型设计 |
 
 **跨仓引用**:
 - 基座产物: `../GrandSource/dist/hongyuan-sdk.aar` 等
@@ -137,20 +148,22 @@
 > **2026-08-26 拍板记录**:云服务形态 = 独立边缘云 MuseCloud(Auth/加密同步/token/计量,零知识)、
 > 安卓端先落鸿元 JNA 绑定(GrandSource P0)、三端 UI 栈按 README 固化 —— 已固化进
 > [`SPEC.md`](SPEC.md) §0。**2026-09-07 增补**:模型选型 = Qwen3-1.7B-Instruct(端侧首选,见 MVP_PATH §Phase E)。
+> **2026-09-20 增补**:Plugin SPI 主路径确定(`MusePlugin` + 9 Capability + HostAPI),Promoter/Trainer/Signer
+> 全部在 GrandSource(`pkg/localrsi/`),Muse 端只 consumer。
 
 下表为剩余未决项:
 
-1. ~~Android 端 UI~~ ✅ Jetpack Compose(SPEC D3)
-2. iOS 端 UI：SwiftUI（推荐） / UIKit？
+1. ~~Android 端 UI~~ ✅ Jetpack Compose(SPEC D3,2026-09-08 落地)
+2. iOS 端 UI：SwiftUI（推荐,已选） / UIKit → ✅ **SwiftUI 拍板**(`ios/MuseApp/Sources/MuseApp.swift`)
 3. HarmonyOS 端 Stage 模型（推荐） / FA 模型？
 4. 桌面端栈：Tauri (Rust+Web) / Electron / 原生？→ 决定 `desktop/` 的技术形态
-5. Web 配置端是否做？React / Vue / Svelte？→ 决定是否新增 `web/`
-6. 推理运行时：llama.cpp 直接（安卓首选，见 SPEC §10） / LiteRT / MediaPipe LLM？→ iOS/HarmonyOS 待定
-7. 加密栈：Tink + SQLCipher + Keystore（安卓已定,SPEC §6） / iOS CryptoKit 对齐方案待定
-8. 跨端同步：自托管 muse-cloud relay（已拍板,零知识）+ LAN P2P 是否追加待定
-9. M4 envelope 加密实现时机：MuseCloud `internal/cifr` 文档先行,代码 PR 待排期
+5. Web 配置端是否做？React / Vue / Svelte？→ 决定是否新增 `web/`(默认否)
+6. 推理运行时：llama.cpp 直接（安卓首选,Sprint 27 `:core:llama` 已落 v0.4.0）/ LiteRT / CoreML(iOS,Sprint 27.14+)/ MindSpore Lite？
+7. 加密栈：Tink + SQLCipher + Keystore（安卓已定,SPEC §6,Sprint M4.5-B Argon2id + BIP39 + SaaSKeyWrapper 已实装）/ iOS CryptoKit 对齐方案待定(Sprint 28.4+ iOS 真机时)
+8. 跨端同步：自托管 muse-cloud relay（已拍板,零知识,v40.7.0）+ LAN P2P 是否追加待定
+9. ~~M4 envelope 加密实现时机~~ ✅ **MuseCloud v40.7.0 完成 + 端侧 Sprint 27.10 完成**
 10. muse-cloud metering→modelconfig 热读:配额当前硬编码,修复 PR 待排期
-11. muse-cloud auditlog Writer 装配到业务域:当前未挂载,运营追溯能力缺失
+11. muse-cloud auditlog Writer 装配到业务域:Muse 端 Sprint 27.10 CloudAuditLog 已落本地加密日志,云侧待挂载
 
 ---
 
