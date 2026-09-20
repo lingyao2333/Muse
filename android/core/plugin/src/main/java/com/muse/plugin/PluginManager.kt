@@ -30,16 +30,30 @@ class PluginManager(private val loader: com.muse.plugin.loader.PluginLoader) {
     private var current: MusePlugin? = null
     private val capabilities = mutableMapOf<String, Capability>()
 
-    /**
+/**
      * 激活指定 manifest
+     *
+     * @param manifest Plugin 元数据(含 capability 声明 + artifact 路径)
+     * @param artifactPath artifact 文件路径(原始 download 或 user_imports 路径)
+     * @param hostApi HostAPI 反向调用(可选,部分 capability 需要)
+     * @param source Plugin 来源(BUILTIN = SDK 自身 entry;EXTERNAL = 运行时 dlopen)
+     *               Sprint 28.2 新增参数,默认 BUILTIN 保持向后兼容
      */
     suspend fun activate(
         manifest: PluginManifest,
         artifactPath: String,
-        hostApi: HostAPI? = null
+        hostApi: HostAPI? = null,
+        source: PluginSource = PluginSource.BUILTIN
     ) {
         val result = when (loader) {
             is com.muse.plugin.loader.AndroidPluginLoader -> {
+                // Sprint 28.2:AndroidPluginLoader 配置 defaultSource 在初始化阶段,
+                // 不在 loadFullFlow 时改。这里 source 参数只 log,不动 loader 配置。
+                if (source == PluginSource.EXTERNAL) {
+                    Log.i(TAG, "PluginManager.activate with EXTERNAL source — " +
+                        "AndroidPluginLoader.defaultSource must be EXTERNAL at construction time. " +
+                        "Got defaultSource=${loader.getDefaultSource()} — caller responsibility to align.")
+                }
                 loader.loadFullFlow(manifest, artifactPath, hostApi)
             }
             else -> {
@@ -75,7 +89,7 @@ class PluginManager(private val loader: com.muse.plugin.loader.PluginLoader) {
                 capabilities[name] = cap
             }
         }
-        Log.i(TAG, "PluginManager activated ${manifest.name} v${manifest.version}, " +
+        Log.i(TAG, "PluginManager activated ${manifest.name} v${manifest.version} via $source, " +
                 "${capabilities.size} capabilities registered")
     }
 

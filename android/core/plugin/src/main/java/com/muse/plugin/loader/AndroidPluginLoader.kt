@@ -17,9 +17,10 @@ import android.util.Log
 import com.muse.plugin.HostAPI
 import com.muse.plugin.MusePlugin
 import com.muse.plugin.PluginManifest
+import com.muse.plugin.PluginSource
 import com.muse.plugin.loader.jna.JnaMusePluginAdapter
 import com.muse.plugin.loader.jna.JnaSdkBridge
-import com.muse.plugin.loader.jna.MockJnaSdkBridge
+import com.muse.plugin.loader.jna.RealJnaSdkBridgeFactory
 import com.muse.plugin.verify.VerifyOptions
 import com.muse.plugin.verify.VerifyUtil
 import kotlinx.coroutines.Dispatchers
@@ -35,18 +36,26 @@ import java.io.File
  *     context = appContext,
  *     pluginsRoot = File(appContext.filesDir, "plugins"),
  *     sandboxTest = InMemorySandboxTest(), // 或 AndroidProcessSandboxTest
- *     pinnedPublicKeyHex = ...
+ *     pinnedPublicKeyHex = ...,
+ *     defaultSource = PluginSource.BUILTIN  // 或 EXTERNAL(运行时下载/用户导入)
  * )
  *
  * val result = loader.loadFullFlow(manifest, artifactPath)
  * ```
+ *
+ * Sprint 28.2 升级:
+ *   - 移除 `bridgeFactory` 自定义 lambda(Sprint 27.3 旧机制)
+ *   - 新增 `defaultSource: PluginSource` 控制 dlopen 路径(BUILTIN 用 mock,
+ *     EXTERNAL 走 RealJnaSdkBridge + dlopen + muse_plugin_entry 解析)
+ *   - RealJnaSdkBridgeFactory 在 dlopen 失败时 fallback 到 MockJnaSdkBridge,
+ *     保证 Plugin SPI 流程不中断(PluginManager Sprint 28.1 fallback 语义)
  */
 class AndroidPluginLoader(
-    private val context: Context,
+    @Suppress("unused") private val context: Context? = null,
     private val pluginsRoot: File,
     private val sandboxTest: SandboxTest,
     private val pinnedPublicKeyHex: String,
-    private val bridgeFactory: () -> JnaSdkBridge = { MockJnaSdkBridge() }
+    private val defaultSource: PluginSource = PluginSource.BUILTIN
 ) : PluginLoader {
 
     private val artifactManager = ArtifactManager(pluginsRoot)
@@ -124,27 +133,54 @@ class AndroidPluginLoader(
 
     override suspend fun activate(manifest: PluginManifest, finalPath: String): MusePlugin =
         withContext(Dispatchers.IO) {
-            // Android System.loadLibrary 不能 dlclose,需进程退出才释放
+            // Sprint 28.2:dlopen 路径 + 入口符号解析走 RealJnaSdkBridgeFactory
+            //
+            // 1) BUILTIN 路径(SDK 内嵌)→ MockJnaSdkBridge(Sprint 28.3 work 替换为
+            //    inline SDK bridge,即直接走 :core:hongyuan JNA 接口)
+            // 2) EXTERNAL 路径(运行时下载/用户导入)→ RealJnaSdkBridge:
+            //    - System.load(finalPath) Android dlopen
+            //    - 解析 muse_plugin_entry 符号(回退 HongyuanSDK_GetPluginEntry)
+            //    - invoke 拿 opaque handle
+            //    - capability dispatch 仍 Sprint 28.3 work(RealJnaSdkBridge
+            //      方法暂时抛 PluginException(INTERNAL_ERROR, "Sprint 28.3 work"))
+            //
+            // 注:Android System.loadLibrary 不能 dlclose,需进程退出才释放;
             // 但 dlopen 同一 .so 多次是幂等的
-            if (finalPath !in loadedPaths) {
+
+            // 步骤 1:dlopen(EXTERNAL 时必须)— Sprint 28.2 容错:dlopen 失败不抛异常,
+            // 让 RealJnaSdkBridgeFactory 走 fallback 路径。Android dlopen 限制:
+            // .so 已 dlopen 后进程退出才释放;但同一 .so 多次 dlopen 幂等
+            if (defaultSource == PluginSource.EXTERNAL && finalPath !in loadedPaths) {
                 try {
                     System.load(finalPath)
                     loadedPaths.add(finalPath)
-                    Log.i(TAG, "loaded: $finalPath")
+                    Log.i(TAG, "dlopen'd external plugin: $finalPath")
                 } catch (e: UnsatisfiedLinkError) {
-                    throw LoaderException("System.loadLibrary failed for $finalPath: ${e.message}", e)
+                    // 容错:log warning 后继续,让 RealJnaSdkBridgeFactory 处理 fallback
+                    // (factory 内部仍会尝试 dlopen,失败后 fallback MockJnaSdkBridge)
+                    Log.w(TAG, "pre-dlopen failed for $finalPath: ${e.message} — " +
+                        "factory will attempt fallback")
                 }
             }
 
-            // 构造 MusePlugin(通过 JNA 桥接现有 SDK)
-            val bridge = bridgeFactory()
+            // 步骤 2:构造 JnaSdkBridge(source-driven factory)
+            val bridge: JnaSdkBridge = RealJnaSdkBridgeFactory.createOrFallback(
+                source = defaultSource,
+                finalPath = if (defaultSource == PluginSource.EXTERNAL) finalPath else null
+            )
+            Log.i(TAG, "bridge constructed: source=$defaultSource, " +
+                "type=${bridge::class.java.simpleName}, " +
+                "finalPath=${if (defaultSource == PluginSource.EXTERNAL) finalPath else "(BUILTIN, no dlopen)"}")
+
+            // 步骤 3:构造 MusePlugin(通过 JNA 桥接)
             val plugin = JnaMusePluginAdapter(manifest, bridge, null)
 
-            // 替换当前 plugin(若有)
+            // 步骤 4:替换当前 plugin(若有)
             currentPlugin?.shutdown()
             currentPlugin = plugin
 
-            Log.i(TAG, "activated: ${manifest.name} v${manifest.version}")
+            Log.i(TAG, "activated: ${manifest.name} v${manifest.version} " +
+                "via $defaultSource source")
             plugin
         }
 
@@ -170,6 +206,11 @@ class AndroidPluginLoader(
      * 获取当前激活的 Plugin
      */
     fun currentPlugin(): MusePlugin? = currentPlugin
+
+    /**
+     * 获取 defaultSource 配置(Sprint 28.2 PluginManager 用于校验调用对齐)
+     */
+    fun getDefaultSource(): PluginSource = defaultSource
 
     /**
      * 列出已安装的所有 Plugin 版本

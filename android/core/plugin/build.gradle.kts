@@ -51,6 +51,10 @@ android {
 }
 
 dependencies {
+    // Sprint 28.2:Plugin loader 需要 JNA(为外部 plugin dlopen + muse_plugin_entry 符号解析)
+    // 镜像 :core:hongyuan 的 fileTree 模式 — 离线 maven 镜像不保证 JNA AAR 可达,本地最稳
+    implementation(fileTree("libs") { include("*.aar") })
+
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.kotlinx.coroutines.android)
 
