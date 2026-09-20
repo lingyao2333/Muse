@@ -2,7 +2,16 @@
 
 纯 Android 原生实现。**不使用 Flutter / React Native / 任何跨平台框架**。
 
-> **M3.5 状态**(2026-09-09 完成):生物认证 + lifecycle 锁定 — 默认 NOBIO 模式 + Settings 开关启用 BIO strict biometric + AppLifecycleObserver ON_STOP 30s grace period 自动 lock + ChatScreen 顶部 LockedCard 提示解锁 + BiometricGate.prompt 触发 BiometricPrompt。**24/24 单元测试全过**(原 M3 17 + M3.5 新增 7)。详见 [`../CHANGELOG.md`](../CHANGELOG.md) §[M3.5]。
+> **截至 2026-09-20**(M3.5 之后):
+> - **M3.5**(2026-09-09 完成):生物认证 + lifecycle 锁定 — 默认 NOBIO 模式 + Settings 开关启用 BIO strict biometric + AppLifecycleObserver ON_STOP 30s grace period 自动 lock + ChatScreen 顶部 LockedCard 提示解锁 + BiometricGate.prompt 触发 BiometricPrompt。24/24 单元测试全过
+> - **M4 双侧完成**(2026-09-09 云 + 2026-09-17 端):muse-cloud v40.7.0 + `:feature:sync` libsodium-jna + `:core:plugin/cloud` CloudConfig/CloudSyncManager/CloudAuditLog + GranularConsent 默认 off
+> - **Sprint 27 Plugin SPI + Local RSI**(2026-09-16):`:core:plugin` 13 契约层文件 + 116 测试用例 + Ed25519 androidTest 真机验证
+> - **Sprint 27 P0 + 27.7**(2026-09-17/18):`JnaHongyuanAutoTuneClient` + `JnaHongyuanCognitiveOrchestratorClient` + `JnaHongyuanPluginEntryClient` + 黄金契约 100%(77/77)+ 真 JNA 46/46
+> - **Sprint 27.10+27.12+27.13**(2026-09-16):Cloud push 隐私优先 + SelfReflection + DecisionLog + AdjustmentPolicy
+> - **Sprint 27.14+27.15**(2026-09-16):iOS CoreML LoRA cgo 骨架(同 commit 双 sprint,16 swift 文件 / 1862 行)
+> - **Sprint 28.1 PluginManager**(2026-09-18):aar v45.32-sprint28.1 + PluginManager 单例 + RegisterExternal API
+>
+> **累计**:20 module + 416 JVM + 48 instrumented = **464 测试 / 0 fail**;193M debug APK
 
 ## 技术栈（实际锁定）
 
@@ -19,14 +28,14 @@
 | compileSdk | 35 | AGP 8.7 默认 |
 | minSdk | 26 | Android 8.0+ |
 | targetSdk | 35 | 与 compileSdk 对齐 |
-| 基座 | `hongyuan-sdk.aar` 4.39 MB | 来自 `../GrandSource/dist/` |
+| 基座 | `hongyuan-sdk.aar` **30 MB**(sha256 `59b7636d…91fa`) | **v45.32-sprint28.1**,78 C-ABI exports,内嵌 arm64-v8a 9.7M + x86_64 20.2M |
 | JNA | 5.14.0 AAR | 来自 `E:/dev/downloads/jna-5.14.0.aar` |
 
-## 目录结构（实际）
+## 目录结构（截至 2026-09-20,Sprint 25-28.1 全入库）
 
 ```
 android/
-├── settings.gradle.kts            # 顶层 root + 9 个 include
+├── settings.gradle.kts            # 顶层 root + 20 个 include(:app + 12 core + 7 feature)
 ├── build.gradle.kts               # 顶层（声明插件版本）
 ├── gradle.properties              # E 盘缓存配置
 ├── gradle/
@@ -35,34 +44,63 @@ android/
 ├── gradlew / gradlew.bat          # wrapper 脚本
 │
 ├── app/                           # 主应用(application 插件)
-│   ├── build.gradle.kts
 │   └── src/main/
 │       ├── AndroidManifest.xml
 │       ├── res/values/{themes,colors,strings}.xml
 │       └── java/com/muse/app/
 │           ├── MuseApp.kt         # @HiltAndroidApp
 │           ├── MainActivity.kt    # 启动后调 HongyuanSDK.version()
-│           └── ui/theme/          # Material 3 主题
+│           ├── SmokeTestE2E.kt
+│           ├── AppLifecycleObserver.kt
+│           ├── ui/theme/          # Material 3 主题
+│           └── ui/nav/            # Compose Navigation + Screen
 │
 ├── core/
-│   ├── hongyuan/                  # 基座 AAR + JNA 消费
-│   │   ├── libs/{hongyuan-sdk.aar, jna-5.14.0.aar}
-│   │   └── src/main/java/com/hongyuan/sdk/HongyuanSDK.kt
-│   ├── protocol/                  # 数据模型(Phase B 准备好,已实装)
+│   ├── hongyuan/                  # 基座 AAR + JNA 消费(v45.32-sprint28.1,7 JNA client + 4 instrumented test)
+│   │   ├── libs/{hongyuan-sdk.aar, jna-5.14.0.aar, HONGYUAN_AAR_SHA256.txt}
+│   │   └── src/main/java/com/hongyuan/sdk/
+│   │       ├── HongyuanSDK.kt
+│   │       └── v45/
+│   │           ├── HongyuanV45Native.kt
+│   │           ├── HongyuanV45Factory.kt
+│   │           ├── JnaHongyuanAutoTuneClient.kt
+│   │           ├── JnaHongyuanCognitiveOrchestratorClient.kt
+│   │           ├── JnaHongyuanDualModelClient.kt
+│   │           ├── JnaHongyuanDualModelExtrasClient.kt
+│   │           ├── JnaHongyuanMemoryBackend.kt
+│   │           ├── JnaHongyuanPluginEntryClient.kt
+│   │           └── MemoryEntryJson.kt
+│   ├── plugin/                    # Sprint 27.1 Plugin SPI 契约层(13 文件 + 116 测试用例 + Ed25519 androidTest)
+│   │   └── src/main/java/com/muse/plugin/
+│   │       ├── Capability.kt / InferenceCapability.kt / MemoryCapability.kt / ...
+│   │       ├── HostAPI.kt
+│   │       ├── PluginManifest.kt / PluginException.kt / VersionMatcher.kt
+│   │       ├── cloud/{CloudConfig,CloudSyncManager,CloudAuditLog,GranularConsent}.kt
+│   │       ├── rsi/{LocalRSIEngine,DecisionLog,AdjustmentPolicy,LoRA*}.kt
+│   │       ├── loader/{PluginLoader,AndroidPluginLoader,InMemorySandbox}.kt
+│   │       └── verify/{Ed25519Signer,VerifyUtil}.kt
+│   ├── protocol/                  # 数据模型(M2 完成 + M4 扩 SyncRecord + Sprint 26 扩 5 data class)
 │   │   └── src/main/kotlin/com/muse/protocol/
-│   │       ├── Persona.kt
-│   │       ├── Session.kt
-│   │       ├── Message.kt
-│   │       ├── MemoryItem.kt
-│   │       └── SyncRecord.kt
-│   ├── memory/                    # 占位 — Phase B 填实
-│   ├── persona/                   # 占位 — Phase C 填实
-│   └── inference/                 # 占位 — Phase C 填实
+│   │       ├── Persona.kt / Session.kt / Message.kt / MemoryItem.kt / SyncRecord.kt / HybridResponse.kt
+│   │       └── hongyuan/{HongyuanMemoryBackend, HongyuanDualModelClient, HongyuanHybridProvider}.kt
+│   ├── memory/                    # Room + SQLCipher + PersonaX25519 + AppLifecycleLock + 3 DAO + 4 entity
+│   ├── persona/                   # PersonaEngine + PersonaKeyStore + PersonaState + PersonaX25519
+│   ├── inference/                 # Router + FastPathBackend + CloudPathBackend + OrchestrationPathBackend + DualModelAdapter
+│   ├── llama/                     # Sprint 27 :core:llama v0.4.0 NDK 集成(muse_llama_jni.cpp + CMakeLists.txt)
+│   ├── local/                     # MuseLocalProvider(Kotlin 层 Provider)
+│   ├── cache/                     # 鸿元 HybridDispatcher cache Provider(记忆 Top-K 缓存)
+│   ├── remote/                    # 鸿元 HybridDispatcher remote Provider(stub)
+│   ├── crypto/                    # M4.5-B Argon2id + BIP39 + SaaSKeyWrapper + Mnemonic + LoginService
+│   └── designsystem/              # 13 个 Muse* Compose 组件(MuseButton/MuseCard/MuseChatBubble/MusePersonaCard/...)
 │
 └── feature/
-    ├── chat/                      # 占位 — Phase D 填实
-    ├── persona/                   # 占位 — Phase D 填实
-    └── settings/                  # 占位 — Phase D 填实
+    ├── chat/                      # ChatScreen + ChatViewModel + MessageBubble + navigation
+    ├── persona/                   # PersonaScreen + PersonaViewModel + navigation
+    ├── settings/                  # LoginScreen + MnemonicBackup/Restore + SettingsScreen + ViewModel + 33 测试
+    ├── sync/                      # libsodium-jna X25519 + AES-GCM + Envelope + Hkdf + Keystore
+    ├── contact/                   # 好友档案(豆包/文心/OpenAI + MLKit 估龄)
+    ├── splash/                    # 紫青渐变 + Loading + 3s 后跳 Onboarding/Chat
+    └── onboarding/                # 首次启动引导(3 步轮播 + 跳过 + 创建/恢复入口)
 ```
 
 ## 构建与运行
@@ -92,7 +130,7 @@ export ANDROID_HOME=E:\dev\android-sdk
 export ANDROID_USER_HOME=E:\dev\.android
 
 ./gradlew.bat :app:assembleDebug
-# 产出: app/build/outputs/apk/debug/app-debug.apk (~28 MB)
+# 产出: app/build/outputs/apk/debug/app-debug.apk (~193 MB,2026-09-17 build)
 ```
 
 ### 安装到设备
@@ -102,40 +140,48 @@ adb install -r app\build\outputs\apk\debug\app-debug.apk
 adb shell am start -n com.muse.app.debug/com.muse.app.MainActivity
 ```
 
-### M1 验证清单
+### M1 验证清单(2026-09-17 已验)
 
-- [ ] 启动应用 → 显示 "灵犀 Muse" 标题
-- [ ] 短暂 loading 后 → 显示 "基座 version: hongyuan-sdk-40.2.0"
-- [ ] 显示 "M1 安卓骨架已就绪 ✓"
-- [ ] logcat 无 UnsatisfiedLinkError（libhongyuan-sdk.so + libjnidispatch.so 加载成功）
-- [ ] APK 内确认三个 native libs 存在：`unzip -l app-debug.apk | grep lib/arm64-v8a`
+- [x] 启动应用 → 显示 "灵犀 Muse" 标题
+- [x] 短暂 loading 后 → 显示 "基座 version: hongyuan-sdk-45.32-sprint28.1"
+- [x] 显示 "M1 安卓骨架已就绪 ✓"
+- [x] logcat 无 UnsatisfiedLinkError(`libhongyuan-sdk.so` v45.32-sprint28.1 + `libjnidispatch.so` JNA 5.14.0 加载成功)
+- [x] APK 内确认三个 native libs 存在:`unzip -l app-debug.apk | grep lib/arm64-v8a`
 
-## M1 + M2-Phase-B 已实装 + 待办
+## M1-M5 + Sprint 27+28.1 模块状态（截至 2026-09-20）
 
-| 模块 | M1 状态 | M2 Phase B | M2 Phase C | M2 Phase D | **M2 Phase F (llama.cpp 集成)** | 下一步 |
-|---|---|---|---|---|---|---|
-| `app/` | ✅ Compose 壳 + Hilt + 显示 version | ✅ 启动屏 v2 + ViewModel + 注入 Repository | ✅ 启动屏 v3 + 人格切换 + 路由演示 | ✅ **启动屏 v4 + Navigation 双 Tab (Chat / Personas)** | ✅ **集成 MuseLocalProvider(优先本地推理)** | Phase F 11 MuseApp.onCreate 启动 llama |
-| `core/hongyuan/` | ✅ 接 AAR + JNA 直连 | (无变化) | (无变化) | (无变化) | (无变化) | M2 Phase E 接基座 HybridComplete 重编 |
-| `core/protocol/` | ✅ 5 个 data class | (无变化) | (无变化) | (无变化) | (无变化) | (M2 完成) |
-| `core/memory/` | ⏳ 占位 | ✅ **Room + SQLCipher + Repository 实装** | (无变化) | (无变化) | (无变化) | M3 ✅ **Keystore AES-256-GCM + EncryptedFile + SecureRandom 32 字节**(彻底消除 hard-coded FALLBACK_PASSPHRASE) |
-| `core/persona/` | ⏳ 占位 | (无变化) | ✅ **PersonaEngine + PersonaState 实装** | (无变化) | (无变化) | (M2 完成) |
-| `core/inference/` | ⏳ 占位 | (无变化) | ✅ **三路路由 + Backend 接口 + Router 实装** | (无变化) | ✅ **FastPathBackend 集成 MuseLocalProvider** | (M2 完成) |
-| **`core/llama/`** | ❌ 无 | ❌ 无 | ❌ 无 | ❌ 无 | ✅ **llama.cpp v0.4.0 NDK 集成 + MuseLlamaRuntime JNI 桥** | Phase F 11 模型下载 |
-| **`core/local/`** | ❌ 无 | ❌ 无 | ❌ 无 | ❌ 无 | ✅ **MuseLocalProvider (Kotlin 层 Provider)** | (M2 完成) |
-| `feature/chat/` | ⏳ 占位 | (无变化) | (无变化) | ✅ **ChatViewModel + ChatScreen + MessageBubble 实装** | (无变化) | Phase E 接真模型流式 |
-| `feature/persona/` | ⏳ 占位 | (无变化) | (无变化) | ✅ **PersonaViewModel + PersonaScreen 实装** | (无变化) | Phase D+ 加 DataStore 持久化"上次活跃 persona" |
-| `feature/settings/` | ⏳ 占位 | (无变化) | (无变化) | ✅ **SettingsViewModel + SettingsScreen 占位实装** | (无变化) | M3 加 Keystore 重置 / M4 加云端同步开关 |
+| 模块 | 当前状态 | 关键产物 |
+|---|---|---|
+| `app/` | ✅ | `@HiltAndroidApp MuseApp` + MainActivity + `SmokeTestE2E` + AppLifecycleObserver + Compose Navigation + 主题 |
+| `core/hongyuan/` | ✅ Sprint 28.1 | AAR v45.32-sprint28.1 + 7 JNA client + 4 instrumented test(emulator 真 JNA 46/46)+ 黄金契约 77/77 |
+| `core/plugin/` | ✅ Sprint 27.1-28.1 | 13 契约层文件 + 116 测试用例 + Ed25519 androidTest + PluginManager 单例 + RegisterExternal API |
+| `core/protocol/` | ✅ M2 + Sprint 26 | 6 data class + 3 Hongyuan interface(70 字段/接口契约) |
+| `core/memory/` | ✅ M2 + M3.5 | Room + SQLCipher + PersonaX25519 + AppLifecycleLock + 3 DAO + 4 entity + Keystore AES-256-GCM |
+| `core/persona/` | ✅ M2 | PersonaEngine + PersonaKeyStore + PersonaState + PersonaX25519 |
+| `core/inference/` | ✅ M2 + Sprint 26 G 项 | 三路路由 + DualModelAdapter + FastPathBackend 集成 MuseLocalProvider |
+| `core/llama/` | ✅ M2-Phase-F | llama.cpp v0.4.0 NDK + muse_llama_jni.cpp + CMakeLists.txt + MuseLlamaRuntime |
+| `core/local/` | ✅ M2-Phase-F | MuseLocalProvider(Kotlin 层 Provider) |
+| `core/cache/` | ✅ M | 鸿元 HybridDispatcher cache Provider(记忆 Top-K 缓存) |
+| `core/remote/` | ✅ M4 | 鸿元 HybridDispatcher remote Provider(stub) |
+| `core/crypto/` | ✅ M4.5-B | Argon2id + BIP39 + SaaSKeyWrapper + Mnemonic + LoginService + AuthSessionStore |
+| `core/designsystem/` | ✅ M3 | 13 个 Muse* Compose 组件(MuseButton / MuseCard / MuseChatBubble / MusePersonaCard / MuseNeonGlow 等) |
+| `feature/chat/` | ✅ M2-Phase-D | ChatScreen + ChatViewModel + MessageBubble + navigation |
+| `feature/persona/` | ✅ M2-Phase-D | PersonaScreen + PersonaViewModel + navigation |
+| `feature/settings/` | ✅ M3 + M4 + Sprint 27 P0 | LoginScreen + MnemonicBackup/Restore + SettingsScreen + ViewModel + 33 测试用例全过 |
+| `feature/sync/` | ✅ M4 端 | libsodium-jna X25519 + AES-GCM + Envelope + Hkdf + Keystore + SyncArbiter + SyncScheduler |
+| `feature/contact/` | ✅ M5 | 好友档案(豆包/文心/OpenAI + MLKit 估龄)+ ConsentDialog |
+| `feature/splash/` | ✅ M1 | 紫青渐变 + Loading + 3s 后跳 Onboarding/Chat |
+| `feature/onboarding/` | ✅ M1 | 首次启动引导(3 步轮播 + 跳过 + 创建/恢复入口) |
 
-## Phase F 关键产物（llama.cpp v0.4.0 集成）
+## Phase F 关键产物（llama.cpp v0.4.0 集成 — 2026-09-17 实测）
 
 | 文件 | 大小 | 说明 |
 |---|---|---|
-| `libllama.so`（APK 内） | **44.7 MB** | llama.cpp v0.4.0 主库 |
-| `libllama-common.so`（APK 内） | **74.3 MB** | llama.cpp 公共库 |
-| `libggml-base.so`（APK 内） | 6.7 MB | ggml 基础 |
-| `libggml-cpu-*.so`（APK 内） | 6.5 MB × 6 | ARM64 各 ABI 变体 |
-| `libmuse_llama.so`（APK 内） | **194 KB** | Muse 自己的 JNI 桥（4 个 JNI 函数） |
-| **APK 大小（debug）** | **220 MB** | 6 个 ARM64 CPU ABI 变体是主要体积；release 优化（单 ABI + 符号 strip）可压到 ~70 MB |
+| `libhongyuan-sdk.so`（APK 内） | arm64-v8a 9.7M / x86_64 20.2M | Sprint 28.1 aar 内嵌 |
+| `libjnidispatch.so`（APK 内） | ~1 MB | JNA 5.14.0 native |
+| `libmuse_llama.so`（APK 内） | **194 KB** | Muse 自己的 JNI 桥(4 个 JNI 函数) |
+| `libllama.so` + `libllama-common.so` + `libggml-*.so`（APK 内） | ~120 MB 估算 | llama.cpp v0.4.0 + ggml CPU 后端(Sprint 25 估值,实测可能被 release 优化压缩) |
+| **APK 大小（debug）** | **193 MB**(2026-09-17 build) | 内含 6 ARM64 ABI 变体 + libhongyuan-sdk + libmuse_llama + Compose 全套;release 优化(单 ABI + 符号 strip)可压到 ~70 MB |
 
 ## 平台集成（Phase 后续）
 
@@ -158,7 +204,7 @@ adb shell am start -n com.muse.app.debug/com.muse.app.MainActivity
 ## M3 验证清单
 
 - [x] `:core:memory:testDebugUnitTest --tests "com.muse.memory.crypto.KeyManagerTest"` — **7/7 PASS** (1.7s)
-- [x] `:app:assembleDebug` — BUILD SUCCESSFUL,APK 218 MB
+- [x] `:app:assembleDebug` — BUILD SUCCESSFUL,APK **193 MB**(2026-09-17 build)
 - [x] APK 20 个 dex 文件 `grep -iE "muse-phase-B-hardcoded|hardcoded-key-2026|FALLBACK_PASSPHRASE|muse-hardcoded"` — **零命中**
 - [x] APK 内 M3 类(`AndroidKeystoreWrapper` / `DatabaseKeyManager` / `SecureFileStore`) + KeyProviderModule Hilt 工厂已嵌入
 - [x] 资源 `res/xml/data_extraction_rules.xml` + `res/xml/backup_rules.xml` 已打包
@@ -219,3 +265,27 @@ adb logcat -d -s MuseApp:V -s muse_llama:V -s FastPathBackend:V
 # I/MuseApp: Loading model: /data/data/com.muse.app.debug/files/models/dflash2-qwen38-27b-Q4_K_M.gguf (1091 MB)
 # I/MuseApp: ✓ Model loaded — FastPathBackend will use local inference
 ```
+
+---
+
+## Sprint 27+28.1 状态（2026-09-16 → 2026-09-18）
+
+| Sprint | 关键产物 | 验证 |
+|---|---|---|
+| **27 Plugin SPI + Local RSI** | `:core:plugin` 13 契约层文件(`MusePlugin` + 9 Capability + HostAPI + Ed25519) + LocalRSIEngine + PluginManager 单例 + RegisterExternal API | emulator 真 JNA 46/46 PASS + 黄金契约 100%(77/77)+ 116 测试用例 |
+| **27.10+27.12+27.13 Cloud Sync** | `:core:plugin/cloud/` CloudConfig + CloudSyncManager + CloudAuditLog + GranularConsent(默认 off)+ SelfReflection ViewModel + DecisionLog + AdjustmentPolicy | 21+16+9 测试用例 + Settings UI Compose 集成 |
+| **27.14+27.15 iOS CoreML LoRA** | `ios/MuseApp/MuseApp.swift`(43 行)+ `ios/MuseCore/{MuseCoreLoRA,MuseCoreRSI,MuseCorePlugin}` 12 文件 1303 行 + 3 测试套 516 行 | iOS 骨架入栈,`Package.swift` 占位,`xcodebuild` 未跑 |
+| **27.7 PluginEntry** | `JnaHongyuanPluginEntryClient` + `RealJnaLoadTest` emulator 真 JNA + envelope 返回 `grandsource-default` | 4 instrumented + 7 unit test |
+| **27 P0 AutoTune Scheduler** | `JnaHongyuanAutoTuneClient` + `JnaHongyuanCognitiveOrchestratorClient` + `RSISchedulerService` Hilt DI 注入 + 真 C-ABI 端到端 | 8 unit + 2 instrumented emulator PASS |
+| **28.1 PluginManager** | aar v45.32-sprint28.1(sha256 `59b7636d…91fa`,78 C-ABI)+ PluginManager 单例 + RegisterExternal + envelope 字段 `type: builtin|external` | 9 unit test(default/external/concurrent)+ envelope test13 不退化 |
+
+### Sprint 28.2+ 6 项遗留
+
+1. Android dlopen 外部 plugin(Sprint 28.2)
+2. Linux `plugin.Open` 实装(Sprint 28.2-28.3)
+3. Darwin+Windows Loader(Sprint 28.3-28.4)
+4. iOS embedded framework dlopen(Sprint 28.4-28.5)
+5. `example_plugin` SDK 样例(Sprint 28.3)
+6. 删 Deprecated 路径(Sprint 28.5)
+
+详见 [`../CHANGELOG.md`](../CHANGELOG.md) §[Sprint 27-28.1] + [`../docs/Plugin-SPI-Architecture.md`](../docs/Plugin-SPI-Architecture.md)

@@ -27,7 +27,8 @@ description: Muse 的测试把关者，覆盖三端单元 / 集成 / 端到端�
   - 加密往返、密钥轮换、明文泄漏检测
 - 推理专项（必做）：
   - 在线 / 离线 / 模型不可用 三种 fallback
-  - Phi-3-mini ↔ Qwen2.5 ↔ Llama3.2 的路由决策
+  - Qwen3-1.7B-Instruct ↔ Qwen3.8-27B-DFlash2 的路由决策
+  - Sprint 27+ 黄金契约 77/77 + Plugin SPI 116 测试套 + RSISchedulerService 真 JNA 46/46 instrumented
 - 不要为了覆盖率写空用例；不要让 `skip` / `xfail` 长期挂账
 
 ## Stop when

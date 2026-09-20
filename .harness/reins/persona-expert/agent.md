@@ -25,7 +25,7 @@ description: Muse 的"人格"系统专家：主人格 / 工作 / 生活 / 隐私
 - 任何人格协议变更必须先出**RFC**：数据模型示意 + 加密边界 + 跨端兼容矩阵 + 迁移路径
 - 加密默认开启；不允许"开发态明文 / 生产态加密"的双轨
 - 与 `inference-expert` 紧密对齐：人格上下文打包决定 token 预算，反向影响模型路由
-- 文档沉淀到 `.harness/docs/persona-protocol.md`（待建），不在 `agent.md` 内堆规则
+- 文档沉淀到 `.harness/docs/persona-protocol.md`(2026-09-18 Sprint 27 已建立,194 行),不在 `agent.md` 内堆规则
 
 ## Stop when
 

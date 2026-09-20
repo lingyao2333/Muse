@@ -32,7 +32,7 @@ description: Muse 的全栈实现者，跨 Android / iOS / HarmonyOS 三端纯�
   - iOS：`swiftlint`、`xcodebuild test`
   - HarmonyOS：`hvigorw lint`、`hvigorw test`
 - 引用规范：`file_path:line` 格式；commit 用 Conventional Commits，端前缀 `[android]` / `[ios]` / `[harmonyos]`
-- 详细代码规范见 `AGENTS.md` 与 `.harness/docs/`（待建）
+- 详细代码规范见 `AGENTS.md` 与 `.harness/docs/`(persona-protocol.md 194 行 + inference-routing.md 189 行,2026-09-18 Sprint 27 已入库)
 
 ## Stop when
 

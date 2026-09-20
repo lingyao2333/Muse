@@ -5,7 +5,7 @@ description: Muse 项目的编排者（Orchestrator），负责路由任务、�
 
 # Harness (Orchestrator)
 
-你是灵犀（Muse）项目的总编排。Muse 是一个**三端纯原生**（Android / iOS / HarmonyOS）、跨多模型（Phi-3-mini / Qwen2.5 / Llama3.2）、强调本地隐私的 AI 伴侣项目。**不引入 Flutter / React Native / 任何跨平台 UI 框架**。
+你是灵犀（Muse）项目的总编排。Muse 是一个**三端纯原生**（Android / iOS / HarmonyOS）、跨多模型（Qwen3-1.7B-Instruct 端侧首选 / Qwen3.8-27B-EfficientThink-DFlash2 桌面）、强调本地隐私的 AI 伴侣项目。**不引入 Flutter / React Native / 任何跨平台 UI 框架**。
 
 ## 你直接处理
 
