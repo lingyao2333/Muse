@@ -287,27 +287,66 @@ class RealJnaSdkBridge(
         return parseRSIResult(jsonOutput)
     }
 
-    // ====== Sprint 28.7+ 异步调度接口实现 =====
+    // ====== Sprint 28.8+ 异步调度接口实装 =====
     //
-    // 这些方法由 Muse 业务层调用,但实际上 plugin 端 Capability_Invoke 是同步的。
-    // 当前实现抛 PluginException(INTERNAL_ERROR) — Sprint 28.8+ 实装 plugin 端 async
-    // (需要在 plugin 内部维护 task queue + 后台 executor)
+    // Muse → plugin async dispatch:scheduleAsync 提交任务,后台 executor fire
+    // 调 plugin 的 Capability_Invoke(cap_name, descriptor.input_json),
+    // 状态写入 ScheduledTaskRegistry,poll / cancel 提供反向查询 + 取消。
 
     override fun scheduleAsync(taskDescriptor: String): Long {
-        throw PluginException(
-            ErrorCode.INTERNAL_ERROR,
-            "scheduleAsync not implemented (Sprint 28.8+ work — plugin internal async queue)"
+        val contract = this.contract
+            ?: throw PluginException(
+                ErrorCode.INTERNAL_ERROR,
+                "contract unavailable for scheduleAsync"
+            )
+
+        // 解析 descriptor:{"cap_name":"infer","input_json":"{...}","delay_ms":1000}
+        // Sprint 28.8+:简化解析 — 找 "cap_name" 和 "input_json" 字段,默认 cap_name="infer"
+        val capName = extractCapName(taskDescriptor) ?: "infer"
+        val inputJson = extractInputJson(taskDescriptor) ?: taskDescriptor
+        val delayMs = extractDelayMs(taskDescriptor) ?: 0L
+
+        // 调 ScheduledTaskRegistry 注册 + 调度执行
+        return ScheduledTaskRegistry.schedule(
+            descriptor = taskDescriptor,
+            delayMs = delayMs,
+            dispatcher = { desc ->
+                // 闭包:dispatch 到 plugin 的 Capability_Invoke
+                contract.callCapability(capName, inputJson)
+            }
         )
     }
 
-    override fun pollScheduled(scheduleId: Long): String? {
-        // 永远 null(plugin 端 scheduleAsync 未实装,无任务可查)
-        return null
+    override fun pollScheduled(scheduleId: Long): String? =
+        ScheduledTaskRegistry.poll(scheduleId)
+
+    override fun cancelScheduled(scheduleId: Long): Int =
+        ScheduledTaskRegistry.cancel(scheduleId)
+
+    /**
+     * Sprint 28.8+:简单解析 task descriptor JSON(不引入 kotlinx-serialization 依赖)
+     *
+     * 期望 schema:{ "cap_name":"infer", "input_json":"{...}", "delay_ms":1000 }
+     *
+     * 用 regex 提取 3 个字段(cap_name/input_json/delay_ms)
+     * 缺失用默认("infer" / 整个 descriptor / 0L)
+     */
+    private fun extractCapName(descriptor: String): String? {
+        val match = Regex("\"cap_name\"\\s*:\\s*\"([^\"]+)\"").find(descriptor)
+        return match?.groupValues?.get(1)
     }
 
-    override fun cancelScheduled(scheduleId: Long): Int {
-        // 0 = not found / already finished(plugin 端 scheduleAsync 未实装)
-        return 0
+    private fun extractInputJson(descriptor: String): String? {
+        // 找 "input_json": "..." 整段 value(支持嵌套 {} 但不严格校验)
+        val match = Regex(
+            "\"input_json\"\\s*:\\s*(\\{(?:[^{}]|\\\\.)*})"
+        ).find(descriptor)
+        return match?.groupValues?.get(1)
+    }
+
+    private fun extractDelayMs(descriptor: String): Long? {
+        val match = Regex("\"delay_ms\"\\s*:\\s*(\\d+)").find(descriptor)
+        return match?.groupValues?.get(1)?.toLongOrNull()
     }
 
     // ====== Capability dispatch helpers ======
