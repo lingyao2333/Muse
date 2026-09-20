@@ -1,0 +1,15 @@
+/* exports.map — linker version script for example-plugin.so
+ * Sprint 28.9+:确保 6 个 C-ABI 符号被导出(Sprint 28.2 dlopen + 符号解析机制要求)
+ *
+ * Glob 模式 export 所有符号(简化)+ 显式声明核心 6 符号(双重保险)
+ */
+
+{
+    global:
+        muse_plugin_entry;
+        Plugin_Manifest;
+        Plugin_Capabilities;
+        Plugin_Init;
+        Plugin_Shutdown;
+        Capability_Invoke;
+};
