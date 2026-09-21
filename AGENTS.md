@@ -37,49 +37,64 @@
 | HarmonyOS 端 | `harmonyos/` | ⏳ 仅 README,未启动 |
 | Desktop 端 | `desktop/` | ⏳ 0 字节空目录,独立规划 |
 | **Plugin SPI HostAPI** | `android/core/hongyuan/.../JnaHostAPIAdapter.kt` + `android/core/plugin/.../ScheduledTaskRegistry.kt` | ✅ **10/10 callback 全覆盖**(host_log/secure_store/secure_load/secure_delete/host_now/host_uuid/host_metrics/host_persona_info/host_schedule;host_net 留生产 Muse 端) |
-| **Plugin SPI Integrity** | `android/core/plugin/build.gradle.kts` + `VerifyUtil.kt` | ✅ **双层防御**(Gradle `checkPluginIntegrity` 防 .so 替换 + VerifyUtil 运行时 6 路径防篡改) |
+| **Plugin SPI Integrity** | `android/core/plugin/build.gradle.kts` + `VerifyUtil.kt` | ✅ **双层防御**(Gradle `checkPluginIntegrity` 防 .so 替换 + VerifyUtil 运行时 6 路径防篡改 + Sprint 36+ `skipEd25519Verify` emulator 容错) |
+| **Plugin SPI Capability 抽象** | `android/core/plugin/src/main/java/com/muse/plugin/capability/` | ✅ Sprint 36+ 引入 CapabilityDispatcher SAM interface + 9 dispatcher + CapabilityDispatcherRegistry |
 | **example_plugin .so** | arm64-v8a `3d11c7c0…194` / x86_64 `92ee3c54…92e`(Sprint 38+ pinned) | ✅ emulator 30/30 PASS |
 
 ### 测试覆盖(2026-09-21)
 
 | 维度 | 数量 | 状态 |
 |---|---|---|
-| 单元测试(JVM) | **445+ 用例 / 0 failure**(从 416 增 29 = Sprint 35+ 9 + Sprint 38+ 7 + 之前 213)**;**:core:plugin 单独 229/229 全过 | ✅ |
-| Instrumented(emulator-5554 真机) | **30 用例 / 0 failure**(example_plugin 真 JNA round-trip,437ms,从 20 增 10) | ✅ |
+| 单元测试(JVM) `:core:plugin` | **243 用例 / 0 failure**(从 229 增 14 = Sprint 36+ EndToEndManifestSigningTest 4 + CapabilityDispatcherRegistryTest 10) | ✅ |
+| 单元测试(JVM) 总数 | **445+ 用例 / 0 failure** | ✅ |
+| Instrumented(emulator-5554 真机) `:core:plugin:Sprint36AsyncDispatchAndroidTest` | **6 用例 / 0 failure**(0.703s,Sprint 36+) | ✅ |
+| Instrumented(emulator-5554 真机) `:example:plugin:PluginManagerExternalLoadTest` | **4 用例 / 0 failure**(0.286s,Sprint 36+) | ✅ |
+| Instrumented(emulator-5554 真机) example_plugin 真 JNA round-trip | **30 用例 / 0 failure**(437ms) | ✅ |
 | C-ABI 黄金契约面 | **77/77 = 100%**(`906e217` + `dcf327a` 跨项目 CI) | ✅ |
-| Sprint 累计 commits | **57 commits 领先 origin/main**;Sprint 26-38+ 全部入库 | ✅ |
+| Sprint 累计 commits | **62 commits 领先 origin/main**;Sprint 26-38+ 全部入库 | ✅ |
+| **Self-check / Self-test 闭环** | **10/10 emulator androidTest 用例 PASS**(Sprint 36+ 闭环) | ✅ |
 
-### Sprint 34+ plugin SPI 累计成就(本会话完成)
+### Sprint 34-38+ plugin SPI 累计成就
 
 | Sprint | Commit | 内容 |
 |---|---|---|
 | 34+ | `9968a3f` | plugin→Muse 异步调度 host_schedule C-ABI(example_plugin 端 stub) |
-| 35+ | `c4522d3` | JnaHostAPIAdapter host_schedule callback 接入(production Muse) |
+| 35+ | `c4522d3` | JnaHostAPIAdapter host_schedule callback 接入(production Muse 端) |
 | 文档同步 | `b519b40` | Plugin-SPI-Architecture.md v1.0→v1.1(Sprint 28.1-35+ 增量) |
 | 36+ | `6a50a30` | plugin→Muse host_now + host_uuid + host_metrics |
 | 37+ | `5986aea` | plugin→Muse host_secure_load + host_secure_delete + host_persona_info |
 | 38+ | `5197a3b` | plugin aar sha256 integrity check(Gradle + VerifyUtil 端到端) |
 
+### Sprint 36+ 5 项 Android 任务(全部完成 + emulator 闭环)
+
+| # | 任务 | Commit | 验证 |
+|---|---|---|---|
+| 5 | CHANGELOG/AGENTS.md/MVP_PATH 同步 Sprint 36-38+ | `93aa193` | ✅ |
+| 1 | kotlinx.coroutines 真异步派发 Muse app 端验证 | `5f4835e` | ✅ emulator 6/6 PASS(0.703s) |
+| 2 | Plugin manifest ed25519 验签 end-to-end | `5f4835e` | ✅ unit 4/4 PASS |
+| 3 | PluginManager 真实加载外部 .so 测试(emulator) | `b22c8c5` + `5459eea` | ✅ emulator 4/4 PASS(0.286s) |
+| 4 | Capability interface 抽象 | `7d58be2` | ✅ unit 10/10 PASS |
+
 ### Sprint 28+ 6 项遗留
 
 | # | 项 | 排期 |
 |---|---|---|
-| 1 | Android dlopen 外部 plugin | Sprint 28.2(进度:Task 3 待办,emulator 外部 .so 真 dlopen 测试) |
+| 1 | Android dlopen 外部 plugin | ✅ 已落(Sprint 36+ Task 3 emulator 4/4 PASS) |
 | 2 | Linux `plugin.Open` 实装 | ⏸️ 用户 2026-09-21 决定"先把安卓移动端完成",Desktop 排后 |
 | 3 | Darwin+Windows Loader | ⏸️ 同上 |
 | 4 | iOS embedded framework dlopen | ⏸️ 同上 |
 | 5 | `example_plugin` SDK 样例 | ✅ 已落(Sprint 34-38+ 完成 host_schedule/now/uuid/metrics/secure_load/delete/persona_info 10 个 callback) |
 | 6 | 删 Deprecated 路径 | Sprint 28.5(已 defer 到 Sprint 36+) |
 
-### Sprint 36+ 5 项 Android 任务(按价值排序)
+### Sprint 36+ 后续扩展点
 
-| # | 任务 | 排期 |
-|---|---|---|
-| 1 | kotlinx.coroutines 真异步派发 Muse app 端验证 | 1 天 |
-| 2 | Plugin manifest ed25519 验签 end-to-end | 1 天 |
-| 3 | PluginManager 真实加载外部 .so 测试(emulator) | 1 天 |
-| 4 | Capability interface 抽象(替换 if/else 分支) | 2 天 |
-| 5 | ✅ CHANGELOG/AGENTS.md 同步 Sprint 36-38+ 状态 | 0.5 天(已完成) |
+| 项 | 排期 |
+|---|---|
+| RealJnaSdkBridge 切换到 dispatcher map(目前仍是 invokeOrThrow inline) | 后续 Sprint |
+| typed request/response(不再用 inputJson) | 后续 Sprint |
+| 流式 dispatcher | 后续 Sprint |
+| `PluginManager.get(capName)` → dispatcher 暴露 | 后续 Sprint |
+| 异步 dispatcher(suspend fun) | 后续 Sprint |
 
 **详细差距清单 + 实施路径**:见 [`docs/MVP_PATH.md`](docs/MVP_PATH.md) + [`docs/Plugin-SPI-Architecture.md`](docs/Plugin-SPI-Architecture.md)。
 
