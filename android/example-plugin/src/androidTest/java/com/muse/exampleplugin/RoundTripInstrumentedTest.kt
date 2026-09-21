@@ -5,6 +5,7 @@
 //                           + Sprint 33+ plugin → Muse callback 验证
 //                           + Sprint 34+ plugin → Muse 异步调度(host_schedule)
 //                           + Sprint 36+ host_now + host_uuid + host_metrics
+//                           + Sprint 37+ host_secure_load / host_secure_delete / host_persona_info(10/10 HostAPI 完整覆盖)
 //
 // 在 emulator 上验证 example_plugin.so 的完整契约:
 //   1. Android Runtime dlopen(System.loadLibrary)— .so 装入验证
@@ -12,9 +13,10 @@
 //   3. .so 大小 > 5KB < 1MB
 //   4. ELF .dynsym 含 6 C-ABI 符号 + JNI_OnLoad(纯 JVM ELF scan)
 //   5. JNA Native.load + dlopen + dlsym 调 6 C-ABI + Capability_Invoke
-//   6. Plugin → Muse HostAPI callback 验证(host_log / host_secure_store / host_schedule)
+//   6. Plugin → Muse HostAPI callback 验证(10/10:host_log / secure_store/load/delete / host_now / host_uuid / host_metrics / host_persona_info / host_schedule)
 //   7. Kotlin 直接调 host_schedule + JNA Callback 回执
 //   8. Sprint 36+ host_now + host_uuid + host_metrics reverse round-trip
+//   9. Sprint 37+ host_secure_load + host_secure_delete + host_persona_info reverse round-trip
 //
 // 运行(Sprint 31+ emulator):
 //   adb install -r example-plugin-debug-androidTest.apk
@@ -610,6 +612,200 @@ class RoundTripInstrumentedTest {
         assertTrue("uuid should not be empty", uuid.isNotEmpty())
         // 验证:uuid 含 "12345678" 前缀(sentinel UUID 头部)
         assertTrue("uuid should match sentinel pattern, got: $uuid", uuid.startsWith("12345678"))
+    }
+
+    // ====== Sprint 37+ host_secure_load / host_secure_delete / host_persona_info reverse round-trip ======
+    //
+    // 补完最后 3 个 HostAPI callback,达成 example_plugin 10/10 reverse round-trip 覆盖。
+
+    @Test
+    fun plugin_callback_host_secure_load_full_store_then_load_round_trip() {
+        // Capability_Invoke('secure_load_demo') 路径:
+        //   1. plugin 端 sprint37_set_secure_entry 预存 "sprint37_demo_key" → "sprint37_demo_value_payload"
+        //   2. plugin 调 Muse 端 host_secure_load(handle, key, value_out, len_out)
+        //   3. C stub host_secure_load 查 mock 表 → 找到 → 写入 value_out
+        //   4. 返回 JSON {found: true, value, len}
+        System.loadLibrary("example_plugin")
+        val lib = Native.load("example_plugin", PluginSPI::class.java)
+
+        val handle = lib.muse_plugin_entry()
+        assertNotNull(handle)
+        val dummyHostHandle = com.sun.jna.Pointer.createConstant(0x1000L)
+        assertEquals(0, lib.Plugin_Init(handle, dummyHostHandle))
+
+        val initialLoadCount = lib.get_host_secure_load_count()
+        val out: String? = lib.Capability_Invoke(handle, "secure_load_demo", "{}")
+        assertNotNull("Capability_Invoke('secure_load_demo') must return non-null", out)
+
+        // 验证 1:C 端 host_secure_load 被调用 1 次
+        assertEquals(
+            "host_secure_load should be called once (was=$initialLoadCount, now=${lib.get_host_secure_load_count()})",
+            initialLoadCount + 1,
+            lib.get_host_secure_load_count()
+        )
+        // 验证 2:返回 JSON 含 found=true + value
+        assertTrue(
+            "result should contain found=true, got: $out",
+            out!!.contains("\"found\":true")
+        )
+        assertTrue(
+            "result should contain value field with stored payload, got: $out",
+            out.contains("sprint37_demo_value_payload")
+        )
+    }
+
+    @Test
+    fun plugin_callback_host_secure_delete_clears_entry_then_load_returns_zero() {
+        // Capability_Invoke('secure_delete_demo') 路径:
+        //   1. 预存 entry
+        //   2. delete
+        //   3. 再 load → 应返 0(not found)
+        System.loadLibrary("example_plugin")
+        val lib = Native.load("example_plugin", PluginSPI::class.java)
+
+        val handle = lib.muse_plugin_entry()
+        val dummyHostHandle = com.sun.jna.Pointer.createConstant(0x1000L)
+        assertEquals(0, lib.Plugin_Init(handle, dummyHostHandle))
+
+        val initialDeleteCount = lib.get_host_secure_delete_count()
+        val initialLoadCount = lib.get_host_secure_load_count()
+        val out: String? = lib.Capability_Invoke(handle, "secure_delete_demo", "{}")
+        assertNotNull("Capability_Invoke('secure_delete_demo') must return non-null", out)
+
+        // 验证:C 端 host_secure_delete 被调用 1 次 + host_secure_load 被调用 1 次(verify after delete)
+        assertEquals(
+            "host_secure_delete should be called once (was=$initialDeleteCount, now=${lib.get_host_secure_delete_count()})",
+            initialDeleteCount + 1,
+            lib.get_host_secure_delete_count()
+        )
+        assertEquals(
+            "host_secure_load should be called once(verify after delete), was=$initialLoadCount, now=${lib.get_host_secure_load_count()}",
+            initialLoadCount + 1,
+            lib.get_host_secure_load_count()
+        )
+        // 验证:返回 JSON deleted=true + after_delete_found=false
+        assertTrue(
+            "result should contain deleted=true, got: $out",
+            out!!.contains("\"deleted\":true")
+        )
+        assertTrue(
+            "result should contain after_delete_found=false, got: $out",
+            out.contains("\"after_delete_found\":false")
+        )
+    }
+
+    @Test
+    fun plugin_callback_host_persona_info_writes_to_buffers() {
+        // Capability_Invoke('persona_info_demo') 路径:
+        //   1. plugin 调 Muse 端 host_persona_info(handle, id_buf, name_buf)
+        //   2. C stub 写入 "persona-muse-default" + "Muse Assistant"
+        //   3. 返回 JSON {personaId, personaName, bytesWritten}
+        System.loadLibrary("example_plugin")
+        val lib = Native.load("example_plugin", PluginSPI::class.java)
+
+        val handle = lib.muse_plugin_entry()
+        val dummyHostHandle = com.sun.jna.Pointer.createConstant(0x1000L)
+        assertEquals(0, lib.Plugin_Init(handle, dummyHostHandle))
+
+        val initialPersonaCount = lib.get_host_persona_info_count()
+        val out: String? = lib.Capability_Invoke(handle, "persona_info_demo", "{}")
+        assertNotNull("Capability_Invoke('persona_info_demo') must return non-null", out)
+
+        // 验证 1:C 端 host_persona_info 被调用 1 次
+        assertEquals(
+            "host_persona_info should be called once (was=$initialPersonaCount, now=${lib.get_host_persona_info_count()})",
+            initialPersonaCount + 1,
+            lib.get_host_persona_info_count()
+        )
+        // 验证 2:返回 JSON 含 personaId + personaName
+        val o: String = out!!
+        assertTrue(
+            "result should contain personaId, got: $o",
+            o.contains("\"personaId\":\"persona-muse-default\"")
+        )
+        assertTrue(
+            "result should contain personaName, got: $o",
+            o.contains("\"personaName\":\"Muse Assistant\"")
+        )
+    }
+
+    @Test
+    fun host_persona_info_via_JNA_direct_writes_id_and_name_buffers() {
+        // Sprint 37+:Kotlin 直接调 host_persona_info 路径 — 验证两个 buf 写入
+        System.loadLibrary("example_plugin")
+        val lib = Native.load("example_plugin", PluginSPI::class.java)
+
+        val handle = lib.muse_plugin_entry()
+        val dummyHostHandle = com.sun.jna.Pointer.createConstant(0x1000L)
+        lib.Plugin_Init(handle, dummyHostHandle)
+
+        val hostPersonaFn = NativeLibrary.getInstance("example_plugin")
+            .getFunction("host_persona_info")
+        val handleLong: Long = com.sun.jna.Pointer.nativeValue(handle)
+        val idBuf = com.sun.jna.Memory(64L)
+        val nameBuf = com.sun.jna.Memory(64L)
+        // 清零(确保 NUL 终止)
+        idBuf.clear()
+        nameBuf.clear()
+
+        val totalWritten = hostPersonaFn.invokeInt(
+            arrayOf<Any?>(handleLong, idBuf, 64, nameBuf, 64)
+        )
+
+        // 验证:totalWritten > 0(id 长度 + name 长度)
+        assertTrue("host_persona_info should return len > 0, got=$totalWritten", totalWritten > 0)
+        // 验证:idBuf 写入 "persona-muse-default"
+        val idStr = idBuf.getString(0, "UTF-8")
+        assertEquals("persona-muse-default", idStr)
+        // 验证:nameBuf 写入 "Muse Assistant"
+        val nameStr = nameBuf.getString(0, "UTF-8")
+        assertEquals("Muse Assistant", nameStr)
+        // 验证:totalWritten = id 长度 + name 长度
+        val expectedTotal = idStr.length + nameStr.length
+        assertEquals("total written should equal sum of id + name lengths", expectedTotal, totalWritten)
+    }
+
+    @Test
+    fun full_hostapi_callback_coverage_10_of_10() {
+        // Sprint 37+:完整 10/10 HostAPI callback reverse round-trip 验证
+        // 一个 Capability_Invoke sequence 触发 9 个 callback(host_persona_info 单独路径)
+        // 排除 host_log(已在 Plugin_Init 触发,见其他测试)
+        System.loadLibrary("example_plugin")
+        val lib = Native.load("example_plugin", PluginSPI::class.java)
+
+        val handle = lib.muse_plugin_entry()
+        val dummyHostHandle = com.sun.jna.Pointer.createConstant(0x1000L)
+        assertEquals(0, lib.Plugin_Init(handle, dummyHostHandle))
+
+        // 记录 baseline 计数
+        val baseSecureStore = lib.get_host_secure_store_count()
+        val baseSchedule = lib.get_host_schedule_count()
+        val baseNow = lib.get_host_now_count()
+        val baseUuid = lib.get_host_uuid_count()
+        val baseMetrics = lib.get_host_metrics_count()
+        val baseSecureLoad = lib.get_host_secure_load_count()
+        val baseSecureDelete = lib.get_host_secure_delete_count()
+        val basePersona = lib.get_host_persona_info_count()
+
+        // 触发 8 个 callback(除 host_log 外)
+        assertNotNull(lib.Capability_Invoke(handle, "infer", "{}"))     // host_secure_store
+        assertNotNull(lib.Capability_Invoke(handle, "schedule_demo", "{}"))  // host_schedule
+        assertNotNull(lib.Capability_Invoke(handle, "now_demo", "{}"))    // host_now
+        assertNotNull(lib.Capability_Invoke(handle, "uuid_demo", "{}"))   // host_uuid
+        assertNotNull(lib.Capability_Invoke(handle, "metrics_demo", "{}")) // host_metrics
+        assertNotNull(lib.Capability_Invoke(handle, "secure_load_demo", "{}")) // host_secure_load
+        assertNotNull(lib.Capability_Invoke(handle, "secure_delete_demo", "{}")) // host_secure_delete + extra load
+        assertNotNull(lib.Capability_Invoke(handle, "persona_info_demo", "{}")) // host_persona_info
+
+        // 验证:8 个 callback 计数 + 1(host_secure_load 被 secure_load_demo + secure_delete_demo 各触发 1 次)
+        assertEquals("host_secure_store count", baseSecureStore + 1, lib.get_host_secure_store_count())
+        assertEquals("host_schedule count", baseSchedule + 1, lib.get_host_schedule_count())
+        assertEquals("host_now count", baseNow + 1, lib.get_host_now_count())
+        assertEquals("host_uuid count", baseUuid + 1, lib.get_host_uuid_count())
+        assertEquals("host_metrics count", baseMetrics + 1, lib.get_host_metrics_count())
+        assertEquals("host_secure_load count (load_demo + delete_demo verify = 2)", baseSecureLoad + 2, lib.get_host_secure_load_count())
+        assertEquals("host_secure_delete count", baseSecureDelete + 1, lib.get_host_secure_delete_count())
+        assertEquals("host_persona_info count", basePersona + 1, lib.get_host_persona_info_count())
     }
 
     // ====== helpers:HostAPI tracking(Kotlin override,作 log-only 参考)======

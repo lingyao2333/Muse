@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright (c) 2026 Muse (灵犀) Project
 //
-// example_plugin.cpp — Sprint 28.9+ + Sprint 33+ + Sprint 34+ + Sprint 36+
+// example_plugin.cpp — Sprint 28.9+ + Sprint 33+ + Sprint 34+ + Sprint 36+ + Sprint 37+
 //
 // 产出 libexample_plugin.so(arm64-v8a + x86_64),作为 plugin 作者参考 + emulator test fixture
 //
@@ -11,11 +11,12 @@
 //     - Sprint 33+ 加 host_log + host_secure_store stub
 //     - Sprint 34+ 加 host_schedule stub(异步任务派发 + callback)
 //     - Sprint 36+ 加 host_now + host_uuid + host_metrics stub(时间戳/UUID/度量)
+//     - Sprint 37+ 加 host_secure_load + host_secure_delete + host_persona_info stub
 //
 // 注:example_plugin 暴露 host_* stub 仅用于 emulator round-trip 测试
 // (验证 plugin 端能调 host_* 函数,JNA 反射式 dispatch)。真实生产 plugin 应:
 //   - 不实现 host_*(由 Muse 端导出)
-//   - 通过 host_handle(handle from Plugin_Init) 调用 host_log/host_secure_store/host_schedule/host_now/host_uuid/host_metrics 等
+//   - 通过 host_handle(handle from Plugin_Init) 调用 host_log/host_secure_*/host_schedule/host_now/host_uuid/host_metrics/host_persona_info 等
 
 #include <jni.h>
 #include <android/log.h>
@@ -178,6 +179,133 @@ void host_metrics(
          host_handle, name_buf, value, kv_count, g_host_metrics_call_count);
 }
 
+// ====== Sprint 37+ host_secure_load / host_secure_delete / host_persona_info C stubs ======
+//
+// 补完最后 3 个 HostAPI callback,达成 example_plugin 10/10 HostAPI reverse round-trip。
+// 注:host_secure_store 已在 Sprint 33+ 落地,本 Sprint 补的是 load / delete / persona_info。
+
+// host_secure_load 内部 mock 存储:Sprint 37+ 测试用
+// (key 字节流 → value 字节流的简单映射,容量 10 条)
+struct SecureMockEntry {
+    char key[128];
+    uint8_t value[256];
+    int value_len;
+    int used;
+};
+
+static SecureMockEntry g_secure_mock[10] = {{0}};
+static int g_host_secure_load_call_count = 0;
+static int g_host_secure_delete_call_count = 0;
+static int g_host_persona_info_call_count = 0;
+
+extern "C" __attribute__((visibility("default")))
+int host_secure_load(
+    int64_t host_handle,
+    const char* key, int key_len,
+    uint8_t* value_out, int* len_out) {
+    g_host_secure_load_call_count++;
+    LOGI("host_secure_load stub: handle=%ld key_len=%d count=%d",
+         host_handle, key_len, g_host_secure_load_call_count);
+    if (key == nullptr || key_len <= 0 || key_len >= (int)sizeof(g_secure_mock[0].key)) {
+        if (len_out != nullptr) *len_out = 0;
+        return 0;
+    }
+    // 找匹配的 mock entry
+    for (int i = 0; i < 10; i++) {
+        if (g_secure_mock[i].used && g_secure_mock[i].key[0] != 0) {
+            // 简化:精确匹配 key 长度
+            int stored_len = static_cast<int>(strlen(g_secure_mock[i].key));
+            if (stored_len == key_len &&
+                memcmp(g_secure_mock[i].key, key, key_len) == 0) {
+                if (value_out != nullptr) {
+                    memcpy(value_out, g_secure_mock[i].value, g_secure_mock[i].value_len);
+                }
+                if (len_out != nullptr) {
+                    *len_out = g_secure_mock[i].value_len;
+                }
+                return 1;  // found
+            }
+        }
+    }
+    if (len_out != nullptr) *len_out = 0;
+    return 0;  // not found
+}
+
+extern "C" __attribute__((visibility("default")))
+int host_secure_delete(int64_t host_handle, const char* key, int key_len) {
+    g_host_secure_delete_call_count++;
+    LOGI("host_secure_delete stub: handle=%ld key_len=%d count=%d",
+         host_handle, key_len, g_host_secure_delete_call_count);
+    if (key == nullptr || key_len <= 0) return 0;
+    for (int i = 0; i < 10; i++) {
+        if (g_secure_mock[i].used && g_secure_mock[i].key[0] != 0) {
+            int stored_len = static_cast<int>(strlen(g_secure_mock[i].key));
+            if (stored_len == key_len &&
+                memcmp(g_secure_mock[i].key, key, key_len) == 0) {
+                // 清空
+                memset(&g_secure_mock[i], 0, sizeof(g_secure_mock[i]));
+                return 1;
+            }
+        }
+    }
+    return 0;
+}
+
+extern "C" __attribute__((visibility("default")))
+int host_persona_info(
+    int64_t host_handle,
+    char* persona_id_buf, int id_len,
+    char* persona_name_buf, int name_len) {
+    g_host_persona_info_call_count++;
+    LOGI("host_persona_info stub: handle=%ld id_buf_len=%d name_buf_len=%d count=%d",
+         host_handle, id_len, name_len, g_host_persona_info_call_count);
+    // Mock persona 数据
+    static const char* fake_id = "persona-muse-default";
+    static const char* fake_name = "Muse Assistant";
+    int id_byte_count = 0;
+    int name_byte_count = 0;
+    if (persona_id_buf != nullptr) {
+        int id_strlen = static_cast<int>(strlen(fake_id));
+        if (id_strlen <= id_len) {
+            memcpy(persona_id_buf, fake_id, id_strlen);
+            id_byte_count = id_strlen;
+        }
+    }
+    if (persona_name_buf != nullptr) {
+        int name_strlen = static_cast<int>(strlen(fake_name));
+        if (name_strlen <= name_len) {
+            memcpy(persona_name_buf, fake_name, name_strlen);
+            name_byte_count = name_strlen;
+        }
+    }
+    return id_byte_count + name_byte_count;
+}
+
+// Sprint 37+:辅助函数 — 让 Capability_Invoke('secure_load_demo') 先 store 再 load
+// 走完整 store → load round-trip 路径
+extern "C" __attribute__((visibility("default")))
+int sprint37_set_secure_entry(const char* key, int key_len, const uint8_t* value, int value_len) {
+    if (key == nullptr || key_len <= 0 || key_len >= (int)sizeof(g_secure_mock[0].key)) return 0;
+    if (value == nullptr || value_len <= 0 || value_len > (int)sizeof(g_secure_mock[0].value)) return 0;
+    for (int i = 0; i < 10; i++) {
+        if (!g_secure_mock[i].used) {
+            memcpy(g_secure_mock[i].key, key, key_len);
+            g_secure_mock[i].key[key_len] = '\0';
+            memcpy(g_secure_mock[i].value, value, value_len);
+            g_secure_mock[i].value_len = value_len;
+            g_secure_mock[i].used = 1;
+            return 1;
+        }
+    }
+    return 0;
+}
+
+extern "C" __attribute__((visibility("default")))
+int sprint37_clear_all_secure(void) {
+    memset(g_secure_mock, 0, sizeof(g_secure_mock));
+    return 0;
+}
+
 // ====== Sprint 34+ Test-only C-ABI getters ======
 //
 // 原因:JNA Native.register 拦截 C→Kotlin dispatch 的机制基于 PLT/GOT 拦截。
@@ -222,6 +350,15 @@ int get_host_uuid_count(void) { return g_host_uuid_call_count; }
 
 extern "C" __attribute__((visibility("default")))
 int get_host_metrics_count(void) { return g_host_metrics_call_count; }
+
+extern "C" __attribute__((visibility("default")))
+int get_host_secure_load_count(void) { return g_host_secure_load_call_count; }
+
+extern "C" __attribute__((visibility("default")))
+int get_host_secure_delete_count(void) { return g_host_secure_delete_call_count; }
+
+extern "C" __attribute__((visibility("default")))
+int get_host_persona_info_count(void) { return g_host_persona_info_call_count; }
 
 // ====== C-ABI 1: muse_plugin_entry ======
 extern "C" __attribute__((visibility("default")))
@@ -406,6 +543,100 @@ const char* Capability_Invoke(void* handle, const char* cap_name, const char* in
             return "{\"status\":\"recorded\"}";
         }
         return "{\"status\":\"no_handle\"}";
+    }
+
+    // Sprint 37+:secure_load_demo — 完整 store→load round-trip 路径
+    // (Plugin 端用 sprint37_set_secure_entry 预存,然后 Capability_Invoke 触发
+    // host_secure_load 从 Muse 端拉回 — 模拟真实 secure store/load 流程)
+    if (strcmp(cap_name, "secure_load_demo") == 0) {
+        if (state->host_api_handle != 0) {
+            const char* key = "sprint37_demo_key";
+            const char* stored_value = "sprint37_demo_value_payload";
+            // 1) 预存到 plugin 端 mock(模拟 Muse 端之前 store 过)
+            sprint37_set_secure_entry(
+                key, (int)strlen(key),
+                reinterpret_cast<const uint8_t*>(stored_value), (int)strlen(stored_value)
+            );
+            // 2) 调 Muse 端 host_secure_load 拉回
+            uint8_t buf[256] = {0};
+            int len_out = 0;
+            int found = host_secure_load(
+                static_cast<int64_t>(state->host_api_handle),
+                key, (int)strlen(key),
+                buf, &len_out
+            );
+            char result[512] = {0};
+            if (found && len_out > 0) {
+                snprintf(result, sizeof(result),
+                    "{\"found\":true,\"value\":\"%.*s\",\"len\":%d}",
+                    len_out, buf, len_out);
+            } else {
+                snprintf(result, sizeof(result), "{\"found\":false,\"len\":%d}", len_out);
+            }
+            static char result_buf[512];
+            strncpy(result_buf, result, sizeof(result_buf) - 1);
+            result_buf[sizeof(result_buf) - 1] = '\0';
+            return result_buf;
+        }
+        return "{\"found\":false,\"error\":\"no_handle\"}";
+    }
+
+    // Sprint 37+:secure_delete_demo — store 后 delete 再 load 应返 0
+    if (strcmp(cap_name, "secure_delete_demo") == 0) {
+        if (state->host_api_handle != 0) {
+            const char* key = "sprint37_delete_key";
+            const char* value = "to_be_deleted";
+            // 1) 预存
+            sprint37_set_secure_entry(
+                key, (int)strlen(key),
+                reinterpret_cast<const uint8_t*>(value), (int)strlen(value)
+            );
+            // 2) delete
+            int deleted = host_secure_delete(
+                static_cast<int64_t>(state->host_api_handle),
+                key, (int)strlen(key)
+            );
+            // 3) 再 load(应返 0 — 已删除)
+            uint8_t buf[256] = {0};
+            int len_out = 0;
+            int found = host_secure_load(
+                static_cast<int64_t>(state->host_api_handle),
+                key, (int)strlen(key),
+                buf, &len_out
+            );
+            char result[256] = {0};
+            snprintf(result, sizeof(result),
+                "{\"deleted\":%s,\"after_delete_found\":%s}",
+                deleted ? "true" : "false",
+                found ? "true" : "false");
+            static char result_buf[256];
+            strncpy(result_buf, result, sizeof(result_buf) - 1);
+            result_buf[sizeof(result_buf) - 1] = '\0';
+            return result_buf;
+        }
+        return "{\"error\":\"no_handle\"}";
+    }
+
+    // Sprint 37+:persona_info_demo — 触发 host_persona_info
+    if (strcmp(cap_name, "persona_info_demo") == 0) {
+        if (state->host_api_handle != 0) {
+            char id_buf[64] = {0};
+            char name_buf[64] = {0};
+            int written = host_persona_info(
+                static_cast<int64_t>(state->host_api_handle),
+                id_buf, sizeof(id_buf) - 1,
+                name_buf, sizeof(name_buf) - 1
+            );
+            char result[256] = {0};
+            snprintf(result, sizeof(result),
+                "{\"personaId\":\"%s\",\"personaName\":\"%s\",\"bytesWritten\":%d}",
+                id_buf, name_buf, written);
+            static char result_buf[256];
+            strncpy(result_buf, result, sizeof(result_buf) - 1);
+            result_buf[sizeof(result_buf) - 1] = '\0';
+            return result_buf;
+        }
+        return "{\"personaId\":\"\",\"personaName\":\"\",\"bytesWritten\":0}";
     }
 
     // Sprint 34+ host_schedule 触发:plugin 主动提交一个异步任务给 Muse

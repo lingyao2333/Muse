@@ -3,6 +3,7 @@
  * Sprint 33+:加 host_log + host_secure_store host_* stub 符号(测试用)
  * Sprint 34+:加 host_schedule stub + 6 个 test-only C-ABI getter
  * Sprint 36+:加 host_now + host_uuid + host_metrics stub + 3 个 getter
+ * Sprint 37+:加 host_secure_load + host_secure_delete + host_persona_info stub + 3 个 getter
  *
  * Glob 模式 export 所有符号(简化)+ 显式声明核心 6 符号(双重保险)
  */
@@ -24,6 +25,10 @@
         host_now;
         host_uuid;
         host_metrics;
+        /* Sprint 37+ host_secure_load / host_secure_delete / host_persona_info stubs */
+        host_secure_load;
+        host_secure_delete;
+        host_persona_info;
         /* Sprint 34+ test-only C-ABI getters */
         get_host_log_count;
         get_host_secure_store_count;
@@ -35,4 +40,11 @@
         get_host_now_count;
         get_host_uuid_count;
         get_host_metrics_count;
+        /* Sprint 37+ test-only C-ABI getters */
+        get_host_secure_load_count;
+        get_host_secure_delete_count;
+        get_host_persona_info_count;
+        /* Sprint 37+ mock helper functions */
+        sprint37_set_secure_entry;
+        sprint37_clear_all_secure;
 };

@@ -96,4 +96,15 @@ interface PluginSPI : Library {
 
     /** 返回 host_metrics stub 被调用次数 */
     fun get_host_metrics_count(): Int
+
+    // ====== Sprint 37+ host_secure_load / host_secure_delete / host_persona_info ======
+
+    /** 返回 host_secure_load stub 被调用次数 */
+    fun get_host_secure_load_count(): Int
+
+    /** 返回 host_secure_delete stub 被调用次数 */
+    fun get_host_secure_delete_count(): Int
+
+    /** 返回 host_persona_info stub 被调用次数 */
+    fun get_host_persona_info_count(): Int
 }
