@@ -81,6 +81,9 @@ dependencies {
     // (AndroidJUnitRunner 在 androidx.test:runner 中,被 testInstrumentationRunner 引用)
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation("androidx.test:runner:1.6.2")
+    // Sprint 36+:PluginManager 真实加载外部 .so 测试需要 :core:plugin 的 PluginManager + AndroidPluginLoader
+    // (本 module 只产出 .so + PluginSPI C-ABI,PluginManager 由 :core:plugin 提供)
+    androidTestImplementation(project(":core:plugin"))
     // Sprint 32+:从本地 :core:plugin/libs/jna-5.14.0.aar 引用(含 Linux/Android dispatch libs)
     // 镜像 :core:plugin 的 fileTree 模式 — 离线 maven 镜像不保证 JNA AAR 可达,本地最稳
     implementation(fileTree("libs") { include("*.aar") })
