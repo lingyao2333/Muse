@@ -62,6 +62,44 @@ data class PersonaInfo(
 )
 
 /**
+ * Sprint 35+:host_schedule task descriptor(plugin → Muse 异步任务)
+ *
+ * JSON Schema 字段名对齐 docs/Plugin-SPI-Protocol-Spec.md §4.12 ScheduleTask
+ *
+ * @see com.muse.plugin.loader.jna.HostScheduleCallback
+ */
+@Serializable
+data class ScheduleTask(
+    val taskId: String,
+    val type: String,
+    val priority: String = "normal",
+    val payload: kotlinx.serialization.json.JsonElement =
+        kotlinx.serialization.json.JsonObject(emptyMap()),
+    val deadlineMs: Int = 5000,
+    val retryOnError: Boolean = false
+)
+
+/**
+ * Sprint 35+:host_schedule result(Muse → plugin 异步完成回执)
+ *
+ * JSON Schema 字段名对齐 docs/Plugin-SPI-Protocol-Spec.md §4.13 ScheduleResult
+ *
+ * status: "completed" / "failed" / "cancelled" / "timeout"
+ * result: 任务特定输出(type-specific, opaque to dispatcher)
+ * error:  失败原因(null if success)
+ */
+@Serializable
+data class ScheduleResult(
+    val scheduleId: Long,
+    val taskId: String,
+    val status: String,
+    val result: kotlinx.serialization.json.JsonElement =
+        kotlinx.serialization.json.JsonObject(emptyMap()),
+    val error: String? = null,
+    val durationMs: Long = 0L
+)
+
+/**
  * HostAPI 是 Muse 注入给 SDK 的反向调用接口
  *
  * SDK 在 init() 时收到 HostAPI,之后通过它调用 Muse 提供的服务:
@@ -109,6 +147,32 @@ interface HostAPI {
      * @return schedule_id(>0 成功); 0 = 失败(handle 无效 / JSON 解析失败)
      */
     fun scheduleDelayed(taskDescriptor: String): Long
+
+    /**
+     * Sprint 35+:异步延迟调度 + callback(plugin → Muse,完成后同步回执)
+     *
+     * 仿 docs/Plugin-SPI-Protocol-Spec.md §3.5 host_schedule C-ABI 完整签名:
+     *   plugin 调 host_schedule(handle, delay_ms, task_json, callback, user_data)
+     *   Muse 用 kotlinx.coroutines 在 worker dispatcher 上异步执行 task,
+     *   完成后 invoke callback 把 ScheduleResult JSON 同步回传给 plugin。
+     *
+     * 与 scheduleDelayed 的区别:
+     *   - 接受 delay_ms 显式参数(Sprint 28.7+ scheduleDelayed 从 descriptor 里 regex 提取)
+     *   - 接受 callback(Kotlin 端,JNA 自动生成 C function pointer)
+     *   - 完成后 callback 同步触发(替代 pollScheduled 反查模式)
+     *
+     * @param taskDescriptor task descriptor JSON(§4.12 ScheduleTask)
+     * @param delayMs 延迟毫秒(0=立即)
+     * @param callback C function pointer(Muse 完成后同步调用,可为 null)
+     * @param userData opaque pointer(callback 时原样回传)
+     * @return schedule_id(>0 成功);0 = 失败
+     */
+    fun scheduleDelayedWithCallback(
+        taskDescriptor: String,
+        delayMs: Long,
+        callback: com.muse.plugin.loader.jna.HostScheduleCallback?,
+        userData: com.sun.jna.Pointer?
+    ): Long
 
     /**
      * 取消已调度但未执行的任务

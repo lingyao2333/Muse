@@ -57,6 +57,19 @@ class Sprint287HostScheduleTest {
             return id
         }
 
+        override fun scheduleDelayedWithCallback(
+            taskDescriptor: String,
+            delayMs: Long,
+            callback: com.muse.plugin.loader.jna.HostScheduleCallback?,
+            userData: com.sun.jna.Pointer?
+        ): Long {
+            // Sprint 35+:为向后兼容旧 Sprint287 测试,仅记录原 descriptor 到 scheduleCalls(不附加 metadata)
+            scheduleCalls.add(taskDescriptor)
+            val id = scheduleIds.incrementAndGet()
+            scheduleStatuses[id] = "pending"
+            return id
+        }
+
         override fun cancelScheduled(scheduleId: Long): Int {
             cancelCalls.add(scheduleId)
             val current = scheduleStatuses[scheduleId] ?: return 0

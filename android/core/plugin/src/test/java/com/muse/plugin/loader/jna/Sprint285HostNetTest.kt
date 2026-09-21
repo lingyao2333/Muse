@@ -70,6 +70,13 @@ class Sprint285HostNetTest {
         override fun schedule(task: () -> Unit): Boolean = true
         // Sprint 28.7+ 桩
         override fun scheduleDelayed(taskDescriptor: String): Long = 0L
+        // Sprint 35+ 新方法(测试不直接调用,但必须实现接口)
+        override fun scheduleDelayedWithCallback(
+            taskDescriptor: String,
+            delayMs: Long,
+            callback: com.muse.plugin.loader.jna.HostScheduleCallback?,
+            userData: com.sun.jna.Pointer?
+        ): Long = 0L
         override fun cancelScheduled(scheduleId: Long): Int = 0
         override fun pollScheduled(scheduleId: Long): String? = null
         override fun metrics(name: String, value: Double, vararg kv: Pair<String, String>) {}

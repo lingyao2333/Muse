@@ -1,17 +1,17 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright (c) 2026 Muse (灵犀) Project
 //
-// JnaHostAPIAdapter — Sprint 28.4 HostAPI C-ABI 注入层
+// JnaHostAPIAdapter — Sprint 28.4+ HostAPI C-ABI 注入层(Sprint 35+ 扩 host_schedule callback)
 //
 // 责任:把 Muse Kotlin HostAPI 接口暴露给外部 plugin(.so),让 plugin 可调:
 //   - 安全存储(secureStore/secureLoad/secureDelete)
 //   - 日志(log)
 //   - 网络(net)— 受 NetPolicy 限制
-//   - 调度(schedule)
+//   - 调度(schedule)— Sprint 35+ 加 callback 同步回执
 //   - 度量(metrics)
 //   - 时间戳(now) / UUID / PersonaInfo
 //
-// C-ABI 设计(per Plugin SPI v1.2 §7):
+// C-ABI 设计(per Plugin SPI v1.2 §7 + Plugin-SPI-Protocol-Spec.md §3.5):
 //   plugin 端通过 muse_plugin_entry 拿 host_handle,
 //   然后用 host_handle 作为第一参数调下列函数(JNA Style):
 //
@@ -23,11 +23,13 @@
 //   host_uuid(host_handle, buf_out, buf_len) → int (写入长度)
 //   host_metrics(host_handle, name, name_len, value, kv_count, kv_keys, kv_keys_lens, kv_values, kv_values_lens)
 //   host_persona_info(host_handle, persona_id_buf, id_len, persona_name_buf, name_len) → int
-//   host_net + host_schedule 留 Sprint 28.5+ work(涉及 callback marshaling)
+//   host_net(host_handle, policy_json, policy_len, req_json, req_len, response_buf, response_buf_len) → int
+//   host_schedule(host_handle, delay_ms, task_json, task_json_len, user_data, callback) → int64_t
+//     — Sprint 35+ 完整实现(Plugin → Muse 异步任务 + C function pointer callback 同步回执)
 //
 // 注:JNA Style 在 JVM 上通过反射式 Native.register() 可注册函数到
-//   C 端可调用(镜像 sdkshared/host_api.go)。本 Sprint 28.4 落地:
-//   - Kotlin adapter 把 HostAPI 9 个方法包装成可注册对象
+//   C 端可调用(镜像 sdkshared/host_api.go)。Sprint 28.4-35+ 落地:
+//   - Kotlin adapter 把 HostAPI 10 个方法包装成可注册对象
 //   - RealJnaSdkBridge.callInit 时为 plugin 分配 host_handle 并返回
 //   - plugin 收到 host_handle 后可调 host_* 函数(Muse 端通过反射 invoke adapter)
 
@@ -353,16 +355,76 @@ class JnaHostAPIAdapter(
         taskDescriptorBytes: ByteArray?,
         taskDescriptorLen: Int
     ): Long {
+        // Sprint 35+:兼容旧 C-ABI(无 delay_ms / callback / user_data)。
+        // 从 taskDescriptor JSON 里 regex 提取 delay_ms,callback = null。
+        // 新 plugin 应当用 hostScheduleWithCallback 显式传 delay_ms + callback。
         if (!isValidHandle(host_handle)) return 0L
         return try {
             val descriptor = taskDescriptorBytes?.let {
                 String(it, 0, taskDescriptorLen, StandardCharsets.UTF_8)
             } ?: return 0L
-            hostApi.scheduleDelayed(descriptor)
+            val delayMs = extractDelayMs(descriptor) ?: 0L
+            hostApi.scheduleDelayedWithCallback(descriptor, delayMs, null, null)
         } catch (e: Throwable) {
             Log.w(TAG, "hostSchedule failed: ${e.message}")
             0L
         }
+    }
+
+    /**
+     * Sprint 35+:host_schedule 完整 C-ABI 实现(per docs/Plugin-SPI-Protocol-Spec.md §3.5)
+     *
+     *   int64_t host_schedule(int64_t host_handle, int delay_ms,
+     *                         const char* task_json, int task_json_len,
+     *                         void* user_data,
+     *                         host_schedule_callback_t callback)
+     *
+     * 行为:
+     *   1. 校验 handle 有效
+     *   2. 解析 task_json 为 descriptor(UTF-8 NUL-terminated safe)
+     *   3. 调 hostApi.scheduleDelayedWithCallback 注册 + 异步调度
+     *   4. ScheduledTaskRegistry 在 executor 线程上 fire task,完成后 invoke callback
+     *
+     * @param host_handle handle from Plugin_Init
+     * @param delayMs 延迟毫秒(0=立即)
+     * @param taskDescriptorBytes task descriptor JSON(§4.12 ScheduleTask 字段对齐)
+     * @param taskDescriptorLen task JSON 字节数
+     * @param userData opaque pointer(callback invoke 时原样回传,可为 null)
+     * @param callback C function pointer(Muse 完成后 invoke,可为 null)
+     * @return schedule_id(>0 成功);0 = 失败(handle 无效 / descriptor null)
+     */
+    fun hostScheduleWithCallback(
+        host_handle: Long,
+        delayMs: Int,
+        taskDescriptorBytes: ByteArray?,
+        taskDescriptorLen: Int,
+        userData: com.sun.jna.Pointer?,
+        callback: HostScheduleCallback?
+    ): Long {
+        if (!isValidHandle(host_handle)) return 0L
+        return try {
+            val descriptor = taskDescriptorBytes?.let {
+                String(it, 0, taskDescriptorLen, StandardCharsets.UTF_8)
+            } ?: return 0L
+            hostApi.scheduleDelayedWithCallback(
+                descriptor,
+                delayMs.toLong(),
+                callback,
+                userData
+            )
+        } catch (e: Throwable) {
+            Log.w(TAG, "hostScheduleWithCallback failed: ${e.message}", e)
+            0L
+        }
+    }
+
+    /**
+     * 从 taskDescriptor JSON 提取 delay_ms 字段(Sprint 28.8+ 兼容)
+     * 找不到返 0L
+     */
+    private fun extractDelayMs(descriptor: String): Long? {
+        val match = Regex("\"delay_ms\"\\s*:\\s*(\\d+)").find(descriptor)
+        return match?.groupValues?.get(1)?.toLongOrNull()
     }
 
     /**
