@@ -63,12 +63,22 @@ android {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
         }
+        // Sprint 34+:emulator 上需要 .so 解压到 nativeLibraryDir(测试从
+        // nativeLibraryDir 路径读 .so 做 ELF scan + dlopen)。AGP 8+ 默认
+        // useLegacyPackaging=false,会把 .so 存在 apk 内不抽出,测试拿不到。
+        jniLibs {
+            useLegacyPackaging = true
+        }
     }
 }
 
 dependencies {
     testImplementation(libs.junit)
+    // Sprint 34+:androidx.test:runner 必须显式声明 — androidx.test.ext:junit
+    // 只含 AndroidJUnit4 runner,不传递依赖 AndroidJUnitRunner instrumentation
+    // (AndroidJUnitRunner 在 androidx.test:runner 中,被 testInstrumentationRunner 引用)
     androidTestImplementation(libs.androidx.junit)
+    androidTestImplementation("androidx.test:runner:1.6.2")
     // Sprint 32+:从本地 :core:plugin/libs/jna-5.14.0.aar 引用(含 Linux/Android dispatch libs)
     // 镜像 :core:plugin 的 fileTree 模式 — 离线 maven 镜像不保证 JNA AAR 可达,本地最稳
     implementation(fileTree("libs") { include("*.aar") })

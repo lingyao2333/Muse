@@ -59,4 +59,30 @@ interface PluginSPI : Library {
         cap_name: String?,
         input_json: String?
     ): String?
+
+    // ====== Sprint 34+ test-only C-ABI getters(验证 C 端 host_* stub 被调用)======
+    //
+    // 注:JNA Native.register 拦截 C→Kotlin dispatch 基于 PLT/GOT 拦截。
+    // 但 Plugin→host_* 的调用是 intra-library call(都在 example_plugin.so 内),
+    // 不走 PLT,JNA 没法拦截 — C stub 总是被直接调用。
+    // 为让 Kotlin 测试能验证"plugin→host_* dispatch 真的发生了",
+    // example_plugin.cpp 暴露这些 getter 返回 C 端计数器 / 最近参数。
+
+    /** 返回 host_log stub 被调用次数 */
+    fun get_host_log_count(): Int
+
+    /** 返回 host_secure_store stub 被调用次数 */
+    fun get_host_secure_store_count(): Int
+
+    /** 返回 host_schedule stub 被调用次数 */
+    fun get_host_schedule_count(): Int
+
+    /** 返回下一个要分配的 schedule_id */
+    fun get_next_schedule_id(): Long
+
+    /** 返回最近一次 host_schedule 调用的 delay_ms */
+    fun get_last_host_schedule_delay_ms(): Int
+
+    /** 返回最近一次 host_schedule invoke callback 次数 */
+    fun get_last_host_schedule_callback_invoke_count(): Int
 }

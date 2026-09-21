@@ -361,18 +361,67 @@ int host_net(
 );
 ```
 
-### 3.5 `host_schedule` (Sprint 28.7+ 计划)
+### 3.5 `host_schedule` (Sprint 28.7+ 计划,Sprint 34+ 完整化)
 
 ```c
 /**
- * 调度异步任务(Sprint 28.7+ 实装;当前返 -1)
+ * 调度异步任务(Sprint 34+ 完整实装;Plugin → Muse 异步派发)
  *
- * 用 JNA callback registration 实现 plugin C function pointer 的回调
+ * 用 JNA callback registration 实现 plugin C function pointer 的回调:
+ *   1. Plugin 构造 task descriptor(JSON) + 提供 callback function pointer
+ *   2. 调 host_schedule(handle, delay_ms, task_json, callback, user_data)
+ *   3. Muse 端用 kotlinx.coroutines 在 worker dispatcher 上执行 task
+ *   4. 完成后通过 callback 把 result_json 同步回 plugin
  *
- * @return schedule_id(>0 成功)或 -1(未实装)/ 0(error)
+ * @param host_handle     host handle from Plugin_Init
+ * @param delay_ms        延迟毫秒(0=立即派发,>0=延迟,负数=错误码)
+ * @param task_json       task descriptor(JSON,见 §4.11 ScheduleTask)
+ * @param task_json_len   task_json 字节数
+ * @param user_data       opaque pointer(callback 时原样回传,plugin 自定义)
+ * @param callback        C function pointer(task 完成时由 Muse 同步调用)
+ *                        可以为 NULL(仅登记任务,不接收回执)
+ * @return schedule_id(>0 成功,后续 cancel 可用)/ 0(error)/ -1(not implemented)
  */
-int64_t host_schedule(int64_t host_handle, /* callback function pointer */);
+typedef void (*host_schedule_callback_t)(
+    void* user_data,
+    const char* result_json, int result_json_len
+);
+
+int64_t host_schedule(
+    int64_t host_handle,
+    int delay_ms,
+    const char* task_json, int task_json_len,
+    void* user_data,
+    host_schedule_callback_t callback
+);
 ```
+
+**JNA 双向语义**(Sprint 34+ example_plugin 验证):
+
+- **Plugin(C)→ Muse**:Native.register(HostAPI::class.java, lib) 后,Plugin 调
+  `host_schedule(...)` 会被 dispatch 到 Muse 端 Kotlin 实现(用 kotlinx.coroutines
+  异步派发,完成后 invoke callback)。
+
+- **Muse(Kotlin 直接)→ Muse stub**:Kotlin 端也可以直接调 `host_schedule(...)`
+  (通过同一 HostAPI 接口),此时 JNA dispatch 到 plugin 端 C stub(立即同步 invoke
+  callback,无真实异步 — 仅供 emulator round-trip 验证)。
+
+**回调契约**:
+- callback 同步调用(plugin 在 host_schedule 返回前不阻塞,但 callback 在某 Muse
+  worker thread 上同步触发;不要在 callback 里做长任务 — 应再次提交 host_schedule)
+- result_json 是 NUL-terminated C string(JSON,见 §4.12 ScheduleResult)
+- result_json_len = strlen(result_json)(如有内嵌 NUL,Muse 应保证不含)
+- user_data 原样回传(plugin 用它做 closure / per-call state)
+
+**取消**(Sprint 35+ 计划,当前未实装):
+- 返回 schedule_id > 0 表示已登记
+- 当前 Muse 不支持取消;plugin 应在自己的 callback 里检查 user_data 是否已 cancel
+- 后续 Sprint 加 `host_cancel(int64_t schedule_id)`
+
+**Example plugin stub 行为**(Sprint 34+):
+- example_plugin.cpp 提供 C stub:收到 callback 非 NULL 时立即同步 invoke,
+  返回自增 schedule_id(从 1 开始)。这是为了 emulator round-trip 验证 —
+  真实生产 Muse 端用 kotlinx.coroutines 异步派发。
 
 ---
 
@@ -533,6 +582,32 @@ int64_t host_schedule(int64_t host_handle, /* callback function pointer */);
   "metricsAfter": {},
   "durationMs": 1000,
   "shouldPromote": true
+}
+```
+
+### 4.12 ScheduleTask (Sprint 34+)
+
+```json
+{
+  "taskId": "task-uuid-v4",
+  "type": "inference_poll | memory_load | metric_compute | custom",
+  "priority": "low | normal | high",
+  "payload": { /* type-specific data, opaque to Muse dispatcher */ },
+  "deadlineMs": 5000,
+  "retryOnError": false
+}
+```
+
+### 4.13 ScheduleResult (Sprint 34+)
+
+```json
+{
+  "scheduleId": 42,
+  "taskId": "task-uuid-v4",
+  "status": "completed | failed | cancelled | timeout",
+  "result": { /* type-specific, opaque to Muse dispatcher */ },
+  "error": null,
+  "durationMs": 123
 }
 ```
 

@@ -1,18 +1,20 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright (c) 2026 Muse (灵犀) Project
 //
-// example_plugin.cpp — Sprint 28.9+ + Sprint 33+
+// example_plugin.cpp — Sprint 28.9+ + Sprint 33+ + Sprint 34+
 //
 // 产出 libexample_plugin.so(arm64-v8a + x86_64),作为 plugin 作者参考 + emulator test fixture
 //
 // 双向契约(per docs/Plugin-SPI-Protocol-Spec.md):
 //   Muse → Plugin:6 个 C-ABI 符号(muse_plugin_entry / 5 个 Plugin_*)
-//   Plugin → Muse:HostAPI host_* C 回调(Sprint 33+ 加 host_log stub)
+//   Plugin → Muse:HostAPI host_* C 回调
+//     - Sprint 33+ 加 host_log + host_secure_store stub
+//     - Sprint 34+ 加 host_schedule stub(异步任务派发 + callback)
 //
-// 注:Sprint 33+ example_plugin 暴露 host_log stub 仅用于 emulator round-trip 测试
+// 注:example_plugin 暴露 host_* stub 仅用于 emulator round-trip 测试
 // (验证 plugin 端能调 host_* 函数,JNA 反射式 dispatch)。真实生产 plugin 应:
 //   - 不实现 host_*(由 Muse 端导出)
-//   - 通过 host_handle(handle from Plugin_Init) 调用 host_log/host_secure_store/host_net 等
+//   - 通过 host_handle(handle from Plugin_Init) 调用 host_log/host_secure_store/host_schedule 等
 
 #include <jni.h>
 #include <android/log.h>
@@ -35,9 +37,9 @@ struct ExamplePluginState {
 
 static ExamplePluginState g_state = {0, 0, 0};
 
-// ====== Sprint 33+ host_* stub impl(记录 plugin → Muse call)======
+// ====== Sprint 33+ + 34+ host_* stub impl(记录 plugin → Muse call)======
 //
-// 注:这些是 SPRINT 33+ 测桩实现。真实生产 plugin 不实现 host_*
+// 注:这些是 SPRINT 33+ / 34+ 测桩实现。真实生产 plugin 不实现 host_*
 // (由 Muse 端导出,plugin 通过 Plugin_Init 拿到的 host_handle 调用)。
 // 这里实现 stub 让 link 成功 + 让测试可验证 plugin 端调用了哪些 callback。
 
@@ -45,6 +47,12 @@ static char g_host_log_buffer[4096] = {0};
 static int g_host_log_count = 0;
 static char g_host_secure_store_keys[10][256] = {{0}};
 static int g_host_secure_store_count = 0;
+
+// ====== Sprint 34+ host_schedule callback typedef ======
+typedef void (*host_schedule_callback_t)(
+    void* user_data,
+    const char* result_json, int result_json_len
+);
 
 // host_log stub:记录 message 到 g_host_log_buffer(Sprint 33+ 简化版,忽略 kv pairs)
 extern "C" __attribute__((visibility("default")))
@@ -76,6 +84,76 @@ int host_secure_store(int64_t host_handle, const char* key, int key_len,
          g_host_secure_store_count);
     return 1;
 }
+
+// ====== Sprint 34+ host_schedule stub ======
+//
+// 注:这个 stub 主要用于"Kotlin 直接调 host_schedule 路径"的测试
+// (Native.register 让 Kotlin 调用 dispatch 到 C stub,stub 同步 invoke callback)。
+//
+// Plugin → Muse 路径(Plugin 调 host_schedule)会被 Native.register 拦截
+// 改 dispatch 到 Kotlin TrackingHostAPIImpl 的 host_schedule override(它记录
+// + 同步 invoke callback)。所以这个 C stub 在 plugin→Muse 路径上是 dead code,
+// 但保留以便"Kotlin 直调"路径可测 + 让符号 link 成功。
+static int64_t g_next_schedule_id = 1;  // 自增 schedule_id(从 1 开始)
+static int g_host_schedule_call_count = 0;  // Sprint 34+:host_schedule 被调次数
+static int g_last_host_schedule_delay_ms = 0;  // Sprint 34+:最近一次 delay_ms
+static int g_last_host_schedule_callback_invoke_count = 0;  // Sprint 34+:最近 invoke 次数
+
+extern "C" __attribute__((visibility("default")))
+int64_t host_schedule(int64_t host_handle, int delay_ms,
+                      const char* task_json, int task_json_len,
+                      void* user_data,
+                      host_schedule_callback_t callback) {
+    g_host_schedule_call_count++;
+    g_last_host_schedule_delay_ms = delay_ms;
+    LOGI("host_schedule stub (C direct path): handle=%ld delay_ms=%d task_len=%d callback=%p count=%d",
+         host_handle, delay_ms, task_json_len, (void*)callback,
+         g_host_schedule_call_count);
+
+    // 同步 invoke callback(如果非 null)— 模拟 Muse worker thread 完成 task
+    if (callback != nullptr) {
+        g_last_host_schedule_callback_invoke_count++;
+        const char* result = "{\"status\":\"completed\",\"schedule_id\":0}";
+        callback(user_data, result, (int)strlen(result));
+    }
+
+    int64_t sid = g_next_schedule_id++;
+    LOGI("host_schedule stub returning schedule_id=%ld", sid);
+    return sid;
+}
+
+// ====== Sprint 34+ Test-only C-ABI getters ======
+//
+// 原因:JNA Native.register 拦截 C→Kotlin dispatch 的机制基于 PLT/GOT 拦截。
+// 但 Plugin→host_* 的调用是 intra-library call(都在 example_plugin.so 内),
+// 不走 PLT,JNA 没法拦截 — C stub 总是被直接调用。
+//
+// 为让 Kotlin 测试能验证"plugin→Muse dispatch 真的发生了",我们暴露 C 端计数:
+//   - get_host_log_count() → g_host_log_count
+//   - get_host_secure_store_count() → g_host_secure_store_count
+//   - get_host_schedule_count() → g_host_schedule_call_count
+//   - get_next_schedule_id() → g_next_schedule_id(下一个要分配的 schedule_id)
+//   - get_last_host_schedule_delay_ms() → 最近一次 host_schedule 的 delay_ms
+//
+// 注:这些 getter 仅用于 emulator instrumented test。生产 plugin 不需要它们。
+
+extern "C" __attribute__((visibility("default")))
+int get_host_log_count(void) { return g_host_log_count; }
+
+extern "C" __attribute__((visibility("default")))
+int get_host_secure_store_count(void) { return g_host_secure_store_count; }
+
+extern "C" __attribute__((visibility("default")))
+int get_host_schedule_count(void) { return g_host_schedule_call_count; }
+
+extern "C" __attribute__((visibility("default")))
+int64_t get_next_schedule_id(void) { return g_next_schedule_id; }
+
+extern "C" __attribute__((visibility("default")))
+int get_last_host_schedule_delay_ms(void) { return g_last_host_schedule_delay_ms; }
+
+extern "C" __attribute__((visibility("default")))
+int get_last_host_schedule_callback_invoke_count(void) { return g_last_host_schedule_callback_invoke_count; }
 
 // ====== C-ABI 1: muse_plugin_entry ======
 extern "C" __attribute__((visibility("default")))
@@ -207,6 +285,41 @@ const char* Capability_Invoke(void* handle, const char* cap_name, const char* in
     if (strcmp(cap_name, "kappa_compute") == 0) {
         return "{\"sessionId\":\"sess-example\",\"overall\":0.85,"
                "\"perAxis\":{\"accuracy\":0.9,\"latency\":0.8}}";
+    }
+
+    // Sprint 34+ host_schedule 触发:plugin 主动提交一个异步任务给 Muse
+    // (Plugin → Muse 异步派发验证;Muse 端 host_schedule override 会记录
+    // + 同步 invoke callback — 实际生产 Muse 用 kotlinx.coroutines 真异步)。
+    if (strcmp(cap_name, "schedule_demo") == 0) {
+        if (state->host_api_handle != 0) {
+            const char* task_json =
+                "{\"taskId\":\"schedule-demo-1\",\"type\":\"custom\","
+                "\"priority\":\"normal\",\"payload\":{\"demo\":true},"
+                "\"deadlineMs\":5000,\"retryOnError\":false}";
+            int task_json_len = (int)strlen(task_json);
+            int64_t schedule_id = host_schedule(
+                static_cast<int64_t>(state->host_api_handle),
+                50,                                    // delay_ms = 50
+                task_json, task_json_len,
+                nullptr,                               // user_data
+                nullptr                                // callback(NULL — plugin 不传
+                                                      // — 由 Muse 端 Kotlin override
+                                                      // 记录此调用)
+            );
+            char buf[128];
+            snprintf(buf, sizeof(buf),
+                "{\"schedule_id\":%lld,\"status\":\"submitted\"}",
+                (long long)schedule_id);
+            LOGI("Capability_Invoke('schedule_demo'): submitted schedule_id=%lld",
+                 (long long)schedule_id);
+            // 返回 static buffer 因为 callback 可能 invoke 在 Capability_Invoke 返回后
+            // (虽然本 stub 是 sync,但保险起见用 static)
+            static char result_buf[128];
+            strncpy(result_buf, buf, sizeof(result_buf) - 1);
+            result_buf[sizeof(result_buf) - 1] = '\0';
+            return result_buf;
+        }
+        return "{\"schedule_id\":-1,\"status\":\"no_handle\"}";
     }
 
     LOGW("Capability_Invoke: unknown cap_name '%s'", cap_name);
