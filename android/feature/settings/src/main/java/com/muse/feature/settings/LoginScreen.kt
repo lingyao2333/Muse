@@ -20,6 +20,7 @@ package com.muse.feature.settings
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -35,6 +36,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Email
 import androidx.compose.material.icons.outlined.Lock
@@ -175,10 +178,11 @@ fun LoginScreen(
                 .padding(horizontal = 24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            // 渐变圆形 Logo(64dp)
+            // 灵犀 logo(80dp)— 用真实品牌 PNG 替代 SmartToy placeholder
+            // (灵犀 logo = 人形 + 第三只眼 + 神经连接,品牌色紫青渐变)
             Box(
                 modifier = Modifier
-                    .size(64.dp)
+                    .size(80.dp)
                     .clip(CircleShape)
                     .background(
                         Brush.linearGradient(
@@ -191,16 +195,16 @@ fun LoginScreen(
                     )
                     .neonGlow(
                         color = MaterialTheme.colorScheme.primary,
-                        cornerRadius = 32.dp,
+                        cornerRadius = 40.dp,
                         blurRadius = 16.dp,
                     ),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(
-                    imageVector = Icons.Outlined.SmartToy,
+                Image(
+                    painter = painterResource(com.muse.designsystem.R.drawable.ic_muse_logo_foreground),
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onPrimary,
-                    modifier = Modifier.size(28.dp),
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.size(60.dp),
                 )
             }
             Spacer(Modifier.height(14.dp))
