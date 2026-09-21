@@ -26,10 +26,9 @@ android {
         // Sprint 27 修订:提升到 33 以支持 ed25519(java.security.spec.EdEC*)
         // Android 13+ (2022 发布),2026 年项目合理基线
         minSdk = 33
-        // instrumented test runner(Sprint 27.2 真机 EdEC 验证)
-        // 注:需 androidx.test:runner 依赖,当前 offline cache 缺失
-        // 留待 CI 联网环境跑,本地用 unit test 覆盖
-        // testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        // Sprint 36+:enable instrumented test runner for ScheduledTaskRegistry 端到端验证
+        // 注:需 androidx.test:runner 依赖(Sprint 34+ 已确认在 example-plugin 模块加过)
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     compileOptions {
@@ -61,5 +60,6 @@ dependencies {
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
     androidTestImplementation(libs.androidx.junit)
+    androidTestImplementation("androidx.test:runner:1.6.2")
     androidTestImplementation(libs.kotlinx.coroutines.test)
 }
