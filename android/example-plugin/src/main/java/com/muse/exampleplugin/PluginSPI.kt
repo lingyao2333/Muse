@@ -1,35 +1,23 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright (c) 2026 Muse (灵犀) Project
 //
-// PluginSPI.kt — Sprint 29+ JNA 反射式 interface 声明(参考实现)
+// PluginSPI.kt — Sprint 30+ JNA 反射式 interface 声明(stub Any,Sprint 31+ 真 JNA)
 //
-// 注:Sprint 29+ JVM unit test 不能 dlopen Android NDK .so(bionic libc),
-// 所以本接口的编译依赖(com.sun.jna)只在 emulator instrumented test 中需要。
-// JVM unit test 编译时用 stub 类型,实际使用留 Sprint 30+ emulator 测试。
-//
-// Sprint 30+ emulator 上完整用法:
+// Sprint 31+ 用法(在 emulator + JNA aar 依赖下):
 //   val lib = Native.load("example_plugin", PluginSPI::class.java)
-//   val handle: Pointer = lib.muse_plugin_entry()
-//   val manifest: String = lib.Plugin_Manifest(handle)
+//   val handle = lib.muse_plugin_entry()
+//   val manifest = lib.Plugin_Manifest(handle)
+//
+// Sprint 30+:JNA deps 暂未加到 :example-plugin(Sprint 31+ 才加),
+// 所以当前 PluginSPI 用 stub Any 类型,interface 文档化,真实现留 Sprint 31+
 
 package com.muse.exampleplugin
 
-// 用 stub Any 替代 JNA 类型,避免 :example-plugin JVM unit test 编译时依赖 JNA
-// (Sprint 30+ emulator instrumented test 可加 JNA 依赖 + 真实 dlopen)
-// 实际 JNA 类型:
-//   import com.sun.jna.Library
-//   import com.sun.jna.Native
-//   import com.sun.jna.Pointer
-
 /**
- * example_plugin C-ABI 6 符号的 JNA 接口声明(参考实现)
+ * example_plugin C-ABI 6 符号的 JNA interface 声明(参考实现)
  *
- * 实际 JNA 类型在 emulator 上替换为:
- *   interface PluginSPI : com.sun.jna.Library {
- *       fun muse_plugin_entry(): com.sun.jna.Pointer
- *       fun Plugin_Manifest(handle: com.sun.jna.Pointer?): String?
- *       ...
- *   }
+ * Sprint 31+:在 :example-plugin build.gradle.kts 加 JNA aar 依赖,然后
+ * `import com.sun.jna.Library` + `import com.sun.jna.Pointer` 替换 stub 类型。
  */
 interface PluginSPI {
 

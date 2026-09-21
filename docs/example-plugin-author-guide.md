@@ -131,37 +131,55 @@ emulator 上验证完整 dlopen + 6 符号 round-trip:
 # 启动 emulator(Android Studio AVD 或 mcp android-emulator plugin)
 $ANDROID_HOME/emulator/emulator.exe -avd Pixel_6_API_34 -no-snapshot-load
 
-# 构建 instrumented test apk
+# 构建 instrumented test apk(.so 自动装入 apk jniLibs/)
 ./gradlew :example-plugin:assembleDebugAndroidTest
+# 产物:build/outputs/apk/androidTest/debug/example-plugin-debug-androidTest.apk
 
-# 安装到 emulator
-adb install -r android/example-plugin/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+# 安装到 emulator(已包含 arm64-v8a + x86_64 .so)
+adb install -r android/example-plugin/build/outputs/apk/androidTest/debug/example-plugin-debug-androidTest.apk
 
-# 跑 instrumented test
+# 跑 instrumented test(4 个 test case 覆盖核心契约)
 adb shell am instrument -w \
-    -e class com.muse.exampleplugin.ExamplePluginDlopenTest \
+    -e class com.muse.exampleplugin.RoundTripInstrumentedTest \
     com.muse.exampleplugin.test/androidx.test.runner.AndroidJUnitRunner
 ```
 
-### 4.1 验证项
+### 4.1 验证项(Sprint 30+)
 
 | 测试 | 验证 |
 |---|---|
-| `dlopen_and_invoke_all_six_c_abi_symbols` | System.loadLibrary("example_plugin") 成功 + 6 符号存在于 .so |
-| (Sprint 30+) `muse_plugin_entry_returns_handle` | entry() 返非 NULL handle |
-| (Sprint 30+) `Plugin_Manifest_returns_valid_json` | Manifest JSON 含 name="example-plugin" + capabilities=["infer","decide","kappa_compute"] |
-| (Sprint 30+) `Capability_Invoke_infer_returns_canned_response` | invoke("infer", json) 返 echo 文本 |
-| (Sprint 30+) `Plugin_Init_returns_zero` | Init(handle, host_handle=0) 返 0 |
-| (Sprint 30+) `Plugin_Shutdown_returns_zero` | Shutdown(handle) 返 0 |
+| `system_loadLibrary_does_not_throw` | Android Runtime dlopen example_plugin.so 成功 |
+| `lib_so_file_exists_in_native_lib_dir` | .so 在 apk nativeLibraryDir(装入验证) |
+| `lib_so_size_reasonable` | .so 大小 > 5KB < 1MB(避免空文件) |
+| `lib_so_contains_all_6_cabi_symbols` | ELF .dynsym 含 6 C-ABI 符号 + JNI_OnLoad |
 
-### 4.2 通过 JNA Native.register 调用(推荐)
+### 4.2 Sprint 31+ 扩展:JNA Native.load 调 6 C-ABI symbol
+
+Sprint 30+ 当前限制:`androidTestImplementation` 加 JNA aar 路径在 AGP 8.x 处理不一致
+(Sprint 30+ 调试发现:`fileTree("libs") { include("*.aar") }` + `*.jar` 转换都失败)。
+Sprint 31+ 实装方法:在 :example-plugin 显式加 JNA 5.14.0 依赖,实现完整 round-trip:
 
 ```kotlin
 val lib: PluginSPI = Native.load("example_plugin", PluginSPI::class.java)
 val handle: Pointer = lib.muse_plugin_entry()
 val manifest: String = lib.Plugin_Manifest(handle)
-// 验证 manifest 含 name="example-plugin"
 check(manifest!!.contains("\"name\":\"example-plugin\""))
+val initRc: Int = lib.Plugin_Init(handle, Pointer.NULL)
+assertEquals(0, initRc)
+val inferOut: String? = lib.Capability_Invoke(handle, "infer", "{\"id\":\"r1\"}")
+check(inferOut!!.contains("example-plugin echo"))
+```
+
+PluginSPI.kt 当前用 stub `Any` 类型(避免 Sprint 30+ JNA dep 编译错);
+Sprint 31+ 实装时替换为:
+```kotlin
+import com.sun.jna.Library
+import com.sun.jna.Pointer
+interface PluginSPI : Library {
+    fun muse_plugin_entry(): Pointer
+    fun Plugin_Manifest(handle: Pointer?): String?
+    // ...
+}
 ```
 
 ---

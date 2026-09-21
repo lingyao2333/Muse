@@ -69,4 +69,6 @@ android {
 dependencies {
     testImplementation(libs.junit)
     androidTestImplementation(libs.androidx.junit)
+    // Sprint 30+:instrumented test 不需要 JNA(用 System.loadLibrary + ELF scan)
+    // JNA deps 留 Sprint 31+ 真 dlopen + dlsym 调用 6 个 C-ABI symbol 时再加
 }
