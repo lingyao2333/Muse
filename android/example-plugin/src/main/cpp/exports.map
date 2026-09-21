@@ -2,6 +2,7 @@
  * Sprint 28.9+:确保 6 个 C-ABI 符号被导出(Sprint 28.2 dlopen + 符号解析机制要求)
  * Sprint 33+:加 host_log + host_secure_store host_* stub 符号(测试用)
  * Sprint 34+:加 host_schedule stub + 6 个 test-only C-ABI getter
+ * Sprint 36+:加 host_now + host_uuid + host_metrics stub + 3 个 getter
  *
  * Glob 模式 export 所有符号(简化)+ 显式声明核心 6 符号(双重保险)
  */
@@ -19,6 +20,10 @@
         host_secure_store;
         /* Sprint 34+ host_schedule callback stub */
         host_schedule;
+        /* Sprint 36+ host_now / host_uuid / host_metrics callback stubs */
+        host_now;
+        host_uuid;
+        host_metrics;
         /* Sprint 34+ test-only C-ABI getters */
         get_host_log_count;
         get_host_secure_store_count;
@@ -26,4 +31,8 @@
         get_next_schedule_id;
         get_last_host_schedule_delay_ms;
         get_last_host_schedule_callback_invoke_count;
+        /* Sprint 36+ test-only C-ABI getters */
+        get_host_now_count;
+        get_host_uuid_count;
+        get_host_metrics_count;
 };

@@ -4,6 +4,7 @@
 // RoundTripInstrumentedTest.kt — Sprint 31+ 真 JNA dlopen + 6 C-ABI round-trip
 //                           + Sprint 33+ plugin → Muse callback 验证
 //                           + Sprint 34+ plugin → Muse 异步调度(host_schedule)
+//                           + Sprint 36+ host_now + host_uuid + host_metrics
 //
 // 在 emulator 上验证 example_plugin.so 的完整契约:
 //   1. Android Runtime dlopen(System.loadLibrary)— .so 装入验证
@@ -13,6 +14,7 @@
 //   5. JNA Native.load + dlopen + dlsym 调 6 C-ABI + Capability_Invoke
 //   6. Plugin → Muse HostAPI callback 验证(host_log / host_secure_store / host_schedule)
 //   7. Kotlin 直接调 host_schedule + JNA Callback 回执
+//   8. Sprint 36+ host_now + host_uuid + host_metrics reverse round-trip
 //
 // 运行(Sprint 31+ emulator):
 //   adb install -r example-plugin-debug-androidTest.apk
@@ -456,6 +458,158 @@ class RoundTripInstrumentedTest {
             initialScheduleCount + 1,
             lib.get_host_schedule_count()
         )
+    }
+
+    // ====== Sprint 36+ host_now / host_uuid / host_metrics reverse round-trip ======
+    //
+    // 仿 Sprint 34+ host_schedule 模式:
+    //   1. Plugin Capability_Invoke('now_demo'/'uuid_demo'/'metrics_demo') 触发对应 host_* C stub
+    //   2. C 端计数 + 1(get_host_*_count)
+    //   3. Capability_Invoke 返回 JSON 含 Muse 端响应(now_ns / uuid 字符串 / status)
+
+    @Test
+    fun plugin_callback_host_now_called_during_Capability_Invoke() {
+        System.loadLibrary("example_plugin")
+        val lib = Native.load("example_plugin", PluginSPI::class.java)
+
+        val handle = lib.muse_plugin_entry()
+        assertNotNull(handle)
+        // Sprint 36+:必须传非 null host_api_handle
+        val dummyHostHandle = com.sun.jna.Pointer.createConstant(0x1000L)
+        assertEquals(0, lib.Plugin_Init(handle, dummyHostHandle))
+
+        // Capability_Invoke('now_demo') 触发 host_now C stub
+        val initialNowCount = lib.get_host_now_count()
+        val out: String? = lib.Capability_Invoke(handle, "now_demo", "{}")
+        assertNotNull("Capability_Invoke('now_demo') must return non-null", out)
+
+        // 验证:C 端 host_now stub 被调用 1 次
+        val finalNowCount = lib.get_host_now_count()
+        assertEquals(
+            "host_now stub should be called exactly once more (was=$initialNowCount, now=$finalNowCount)",
+            initialNowCount + 1,
+            finalNowCount
+        )
+
+        // 验证:返回 JSON 含 nowNs 字段(从 host_now stub 的返回值)
+        assertTrue(
+            "Capability_Invoke('now_demo') result should contain 'nowNs', got: $out",
+            out!!.contains("\"nowNs\":")
+        )
+    }
+
+    @Test
+    fun plugin_callback_host_uuid_called_during_Capability_Invoke() {
+        System.loadLibrary("example_plugin")
+        val lib = Native.load("example_plugin", PluginSPI::class.java)
+
+        val handle = lib.muse_plugin_entry()
+        val dummyHostHandle = com.sun.jna.Pointer.createConstant(0x1000L)
+        assertEquals(0, lib.Plugin_Init(handle, dummyHostHandle))
+
+        // Capability_Invoke('uuid_demo') 触发 host_uuid C stub
+        val initialUuidCount = lib.get_host_uuid_count()
+        val out: String? = lib.Capability_Invoke(handle, "uuid_demo", "{}")
+        assertNotNull("Capability_Invoke('uuid_demo') must return non-null", out)
+
+        // 验证:C 端 host_uuid stub 被调用 1 次
+        val finalUuidCount = lib.get_host_uuid_count()
+        assertEquals(
+            "host_uuid stub should be called exactly once more (was=$initialUuidCount, now=$finalUuidCount)",
+            initialUuidCount + 1,
+            finalUuidCount
+        )
+
+        // 验证:返回 JSON 含 uuid + len 字段
+        val o: String = out!!
+        assertTrue("result should contain 'uuid' field, got: $o", o.contains("\"uuid\":\""))
+        assertTrue("result should contain 'len' field, got: $o", o.contains("\"len\":"))
+        // 验证 uuid 字符串非空(从 host_uuid stub 写入)
+        assertTrue("uuid value should be non-empty, got: $o", !o.contains("\"uuid\":\"\""))
+    }
+
+    @Test
+    fun plugin_callback_host_metrics_called_during_Capability_Invoke() {
+        System.loadLibrary("example_plugin")
+        val lib = Native.load("example_plugin", PluginSPI::class.java)
+
+        val handle = lib.muse_plugin_entry()
+        val dummyHostHandle = com.sun.jna.Pointer.createConstant(0x1000L)
+        assertEquals(0, lib.Plugin_Init(handle, dummyHostHandle))
+
+        // Capability_Invoke('metrics_demo') 触发 host_metrics C stub
+        val initialMetricsCount = lib.get_host_metrics_count()
+        val out: String? = lib.Capability_Invoke(handle, "metrics_demo", "{}")
+        assertNotNull("Capability_Invoke('metrics_demo') must return non-null", out)
+
+        // 验证:C 端 host_metrics stub 被调用 1 次
+        val finalMetricsCount = lib.get_host_metrics_count()
+        assertEquals(
+            "host_metrics stub should be called exactly once more (was=$initialMetricsCount, now=$finalMetricsCount)",
+            initialMetricsCount + 1,
+            finalMetricsCount
+        )
+
+        // 验证:返回 JSON 含 status=recorded
+        assertEquals(
+            "Capability_Invoke('metrics_demo') result should be '{\"status\":\"recorded\"}', got: $out",
+            "{\"status\":\"recorded\"}",
+            out
+        )
+    }
+
+    @Test
+    fun host_now_via_JNA_direct_returns_sentinel_int64_t() {
+        // Sprint 36+:Kotlin 直接调 host_now 路径 — 验证 JNA Function.invokeLong 走 C stub
+        System.loadLibrary("example_plugin")
+        val lib = Native.load("example_plugin", PluginSPI::class.java)
+        // 显式 register(虽然 Android 上不一定 dispatch,但保险)
+        Native.register(HostAPI::class.java, NativeLibrary.getInstance("example_plugin"))
+
+        val handle = lib.muse_plugin_entry()
+        val dummyHostHandle = com.sun.jna.Pointer.createConstant(0x1000L)
+        lib.Plugin_Init(handle, dummyHostHandle)
+
+        // 直接调 host_now C 函数(避免 Native.register dispatch 不确定性)
+        val hostNowFn = NativeLibrary.getInstance("example_plugin")
+            .getFunction("host_now")
+        val handleLong: Long = com.sun.jna.Pointer.nativeValue(handle)
+        val result = hostNowFn.invokeLong(arrayOf<Any?>(handleLong))
+
+        // 验证:C stub 返回 sentinel 0x1234567890ABCDEF
+        assertEquals("host_now should return sentinel", 0x1234567890ABCDEFL, result)
+        // 验证:C 端计数 + 1
+        assertTrue(
+            "host_now count should be > 0, got=${lib.get_host_now_count()}",
+            lib.get_host_now_count() >= 1
+        )
+    }
+
+    @Test
+    fun host_uuid_via_JNA_direct_writes_uuid_to_buffer() {
+        // Sprint 36+:Kotlin 直接调 host_uuid 路径 — 验证 buf_out 写入 + 返回长度
+        System.loadLibrary("example_plugin")
+        val lib = Native.load("example_plugin", PluginSPI::class.java)
+
+        val handle = lib.muse_plugin_entry()
+        val dummyHostHandle = com.sun.jna.Pointer.createConstant(0x1000L)
+        lib.Plugin_Init(handle, dummyHostHandle)
+
+        val hostUuidFn = NativeLibrary.getInstance("example_plugin")
+            .getFunction("host_uuid")
+        val handleLong: Long = com.sun.jna.Pointer.nativeValue(handle)
+        val buf = com.sun.jna.Memory(128L)  // 64 bytes 足够
+        val written = hostUuidFn.invokeInt(
+            arrayOf<Any?>(handleLong, buf, 128)
+        )
+
+        // 验证:返回长度 > 0
+        assertTrue("host_uuid should return len > 0, got=$written", written > 0)
+        // 验证:buf 写入 uuid(从 Memory 读 NUL-terminated string)
+        val uuid = buf.getString(0, "UTF-8")
+        assertTrue("uuid should not be empty", uuid.isNotEmpty())
+        // 验证:uuid 含 "12345678" 前缀(sentinel UUID 头部)
+        assertTrue("uuid should match sentinel pattern, got: $uuid", uuid.startsWith("12345678"))
     }
 
     // ====== helpers:HostAPI tracking(Kotlin override,作 log-only 参考)======

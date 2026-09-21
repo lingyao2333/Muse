@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright (c) 2026 Muse (灵犀) Project
 //
-// example_plugin.cpp — Sprint 28.9+ + Sprint 33+ + Sprint 34+
+// example_plugin.cpp — Sprint 28.9+ + Sprint 33+ + Sprint 34+ + Sprint 36+
 //
 // 产出 libexample_plugin.so(arm64-v8a + x86_64),作为 plugin 作者参考 + emulator test fixture
 //
@@ -10,11 +10,12 @@
 //   Plugin → Muse:HostAPI host_* C 回调
 //     - Sprint 33+ 加 host_log + host_secure_store stub
 //     - Sprint 34+ 加 host_schedule stub(异步任务派发 + callback)
+//     - Sprint 36+ 加 host_now + host_uuid + host_metrics stub(时间戳/UUID/度量)
 //
 // 注:example_plugin 暴露 host_* stub 仅用于 emulator round-trip 测试
 // (验证 plugin 端能调 host_* 函数,JNA 反射式 dispatch)。真实生产 plugin 应:
 //   - 不实现 host_*(由 Muse 端导出)
-//   - 通过 host_handle(handle from Plugin_Init) 调用 host_log/host_secure_store/host_schedule 等
+//   - 通过 host_handle(handle from Plugin_Init) 调用 host_log/host_secure_store/host_schedule/host_now/host_uuid/host_metrics 等
 
 #include <jni.h>
 #include <android/log.h>
@@ -122,6 +123,61 @@ int64_t host_schedule(int64_t host_handle, int delay_ms,
     return sid;
 }
 
+// ====== Sprint 36+ host_now / host_uuid / host_metrics C stubs ======
+//
+// 仿 Sprint 34+ host_schedule 模式:
+//   - Plugin 内部 Capability_Invoke 触发 host_*(handle) → 调 Muse 端
+//   - C stub 记录被调次数 + last args(便于测试验证)
+//   - Test-only C-ABI getter 暴露计数给 Kotlin emulator test
+//
+// 注:同 host_log / host_secure_store / host_schedule 一样,这是
+// emulator round-trip 验证桩。真实生产 plugin 不实现 host_*
+// (由 Muse 端导出,plugin 通过 host_handle 调用)。
+
+static int g_host_now_call_count = 0;
+static int g_host_uuid_call_count = 0;
+static int g_host_metrics_call_count = 0;
+
+extern "C" __attribute__((visibility("default")))
+int64_t host_now(int64_t host_handle) {
+    g_host_now_call_count++;
+    LOGI("host_now stub: handle=%ld count=%d", host_handle, g_host_now_call_count);
+    // 模拟 Muse 端 System.nanoTime() — 返回固定 sentinel(测试只验证被调,不验证数值)
+    return static_cast<int64_t>(0x1234567890ABCDEFLL);
+}
+
+extern "C" __attribute__((visibility("default")))
+int host_uuid(int64_t host_handle, char* buf_out, int buf_len) {
+    g_host_uuid_call_count++;
+    LOGI("host_uuid stub: handle=%ld count=%d buf_len=%d", host_handle, g_host_uuid_call_count, buf_len);
+    // 模拟 Muse 端 UUID.randomUUID().toString()
+    static const char* fake_uuid = "12345678-1234-1234-1234-1234567890ab";
+    int len = static_cast<int>(strlen(fake_uuid));
+    if (buf_out != nullptr && len <= buf_len) {
+        memcpy(buf_out, fake_uuid, len);
+        return len;
+    }
+    return len;  // 不够大时只返回长度
+}
+
+extern "C" __attribute__((visibility("default")))
+void host_metrics(
+    int64_t host_handle,
+    const char* name, int name_len,
+    double value,
+    int kv_count,
+    const char** /*kv_keys*/, const int* /*kv_keys_lens*/,
+    const char** /*kv_values*/, const int* /*kv_values_lens*/) {
+    g_host_metrics_call_count++;
+    char name_buf[128] = {0};
+    if (name != nullptr && name_len > 0 && name_len < (int)sizeof(name_buf)) {
+        memcpy(name_buf, name, name_len);
+        name_buf[name_len] = '\0';
+    }
+    LOGI("host_metrics stub: handle=%ld name='%s' value=%f kv_count=%d count=%d",
+         host_handle, name_buf, value, kv_count, g_host_metrics_call_count);
+}
+
 // ====== Sprint 34+ Test-only C-ABI getters ======
 //
 // 原因:JNA Native.register 拦截 C→Kotlin dispatch 的机制基于 PLT/GOT 拦截。
@@ -134,6 +190,9 @@ int64_t host_schedule(int64_t host_handle, int delay_ms,
 //   - get_host_schedule_count() → g_host_schedule_call_count
 //   - get_next_schedule_id() → g_next_schedule_id(下一个要分配的 schedule_id)
 //   - get_last_host_schedule_delay_ms() → 最近一次 host_schedule 的 delay_ms
+//   - get_host_now_count() → g_host_now_call_count
+//   - get_host_uuid_count() → g_host_uuid_call_count
+//   - get_host_metrics_count() → g_host_metrics_call_count
 //
 // 注:这些 getter 仅用于 emulator instrumented test。生产 plugin 不需要它们。
 
@@ -154,6 +213,15 @@ int get_last_host_schedule_delay_ms(void) { return g_last_host_schedule_delay_ms
 
 extern "C" __attribute__((visibility("default")))
 int get_last_host_schedule_callback_invoke_count(void) { return g_last_host_schedule_callback_invoke_count; }
+
+extern "C" __attribute__((visibility("default")))
+int get_host_now_count(void) { return g_host_now_call_count; }
+
+extern "C" __attribute__((visibility("default")))
+int get_host_uuid_count(void) { return g_host_uuid_call_count; }
+
+extern "C" __attribute__((visibility("default")))
+int get_host_metrics_count(void) { return g_host_metrics_call_count; }
 
 // ====== C-ABI 1: muse_plugin_entry ======
 extern "C" __attribute__((visibility("default")))
@@ -285,6 +353,59 @@ const char* Capability_Invoke(void* handle, const char* cap_name, const char* in
     if (strcmp(cap_name, "kappa_compute") == 0) {
         return "{\"sessionId\":\"sess-example\",\"overall\":0.85,"
                "\"perAxis\":{\"accuracy\":0.9,\"latency\":0.8}}";
+    }
+
+    // Sprint 36+:host_now / host_uuid / host_metrics 触发验证
+    // (Plugin → Muse 异步 reverse round-trip — 仿 Sprint 34+ host_schedule 模式)
+    if (strcmp(cap_name, "now_demo") == 0) {
+        if (state->host_api_handle != 0) {
+            int64_t now_ns = host_now(
+                static_cast<int64_t>(state->host_api_handle)
+            );
+            char buf[64];
+            snprintf(buf, sizeof(buf),
+                "{\"nowNs\":%lld}", (long long)now_ns);
+            static char result_buf[64];
+            strncpy(result_buf, buf, sizeof(result_buf) - 1);
+            result_buf[sizeof(result_buf) - 1] = '\0';
+            return result_buf;
+        }
+        return "{\"nowNs\":-1}";
+    }
+
+    if (strcmp(cap_name, "uuid_demo") == 0) {
+        if (state->host_api_handle != 0) {
+            char uuid_buf[64] = {0};
+            int written = host_uuid(
+                static_cast<int64_t>(state->host_api_handle),
+                uuid_buf, sizeof(uuid_buf) - 1
+            );
+            char buf[128];
+            snprintf(buf, sizeof(buf),
+                "{\"uuid\":\"%s\",\"len\":%d}", uuid_buf, written);
+            static char result_buf[128];
+            strncpy(result_buf, buf, sizeof(result_buf) - 1);
+            result_buf[sizeof(result_buf) - 1] = '\0';
+            return result_buf;
+        }
+        return "{\"uuid\":\"\",\"len\":-1}";
+    }
+
+    if (strcmp(cap_name, "metrics_demo") == 0) {
+        if (state->host_api_handle != 0) {
+            const char* name = "inference_latency_ms";
+            int name_len = (int)strlen(name);
+            host_metrics(
+                static_cast<int64_t>(state->host_api_handle),
+                name, name_len,
+                123.45,
+                0,                  // kv_count = 0(简化)
+                nullptr, nullptr,
+                nullptr, nullptr
+            );
+            return "{\"status\":\"recorded\"}";
+        }
+        return "{\"status\":\"no_handle\"}";
     }
 
     // Sprint 34+ host_schedule 触发:plugin 主动提交一个异步任务给 Muse

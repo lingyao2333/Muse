@@ -85,4 +85,15 @@ interface PluginSPI : Library {
 
     /** 返回最近一次 host_schedule invoke callback 次数 */
     fun get_last_host_schedule_callback_invoke_count(): Int
+
+    // ====== Sprint 36+ host_now / host_uuid / host_metrics reverse round-trip ======
+
+    /** 返回 host_now stub 被调用次数 */
+    fun get_host_now_count(): Int
+
+    /** 返回 host_uuid stub 被调用次数 */
+    fun get_host_uuid_count(): Int
+
+    /** 返回 host_metrics stub 被调用次数 */
+    fun get_host_metrics_count(): Int
 }
