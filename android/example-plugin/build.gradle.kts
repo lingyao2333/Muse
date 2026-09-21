@@ -11,6 +11,8 @@
 //
 // 镜像 :core:llama 的 NDK + CMake 模式,但极简化(无第三方依赖)
 
+import java.security.MessageDigest
+
 plugins {
     alias(libs.plugins.android.library)
     alias(libs.plugins.kotlin.android)
@@ -83,4 +85,83 @@ dependencies {
     // 镜像 :core:plugin 的 fileTree 模式 — 离线 maven 镜像不保证 JNA AAR 可达,本地最稳
     implementation(fileTree("libs") { include("*.aar") })
     androidTestImplementation(fileTree("libs") { include("*.aar") })
+}
+
+// ====== Sprint 38+ plugin .so sha256 integrity check (镜像 :core:hongyuan checkAarIntegrity) ======
+//
+// 目的:防止 example_plugin.so 被意外替换 / 篡改 / 传输破损。
+// 对比:
+//   - :core:hongyuan checkAarIntegrity → 校验 hongyuan-sdk.aar(单一文件)
+//   - :example:plugin checkPluginIntegrity → 校验 libexample_plugin.so(多 ABI,per-ABI sha256)
+//
+// 验证流程:
+//   1. 读取 libs/EXAMPLE_PLUGIN_SHA256.txt(per-ABI sha256 钉)
+//   2. 编译产出 build/intermediates/cxx/Release/<hash>/obj/<abi>/libexample_plugin.so
+//   3. 计算 sha256,与 pinned 文件比对
+//   4. 不匹配 → throw GradleException(构建失败,fail-fast)
+//
+// 注:此任务**不阻止编译**(不强制 dependsOn)— 开发者可选择跳过
+// 跑 `gradle checkPluginIntegrity` 手动验证
+
+val pluginSha256File = file("libs/EXAMPLE_PLUGIN_SHA256.txt")
+
+tasks.register("checkPluginIntegrity") {
+    group = "verification"
+    description = "校验 example_plugin.so per-ABI SHA256 匹配 libs/EXAMPLE_PLUGIN_SHA256.txt"
+
+    doLast {
+        if (!pluginSha256File.exists()) {
+            throw GradleException("EXAMPLE_PLUGIN_SHA256.txt not found in libs/")
+        }
+
+        val expectedByAbi: Map<String, String> = pluginSha256File.readLines()
+            .filter { it.isNotBlank() && !it.startsWith("#") }
+            .associate { line ->
+                val parts = line.trim().split(Regex("\\s+"))
+                if (parts.size != 2 || !parts[1].matches(Regex("^[0-9a-fA-F]{64}$"))) {
+                    throw GradleException(
+                        "EXAMPLE_PLUGIN_SHA256.txt malformed line: $line " +
+                            "(expected: '<abi>  <64-hex-sha>')"
+                    )
+                }
+                parts[0] to parts[1].lowercase()
+            }
+
+        if (expectedByAbi.isEmpty()) {
+            throw GradleException("EXAMPLE_PLUGIN_SHA256.txt has no valid entries")
+        }
+
+        var allOk = true
+        for ((abi, expectedSha) in expectedByAbi) {
+            val soFile = file("build/intermediates/cxx/Release/5l3t5c2e/obj/$abi/libexample_plugin.so")
+            if (!soFile.exists()) {
+                logger.warn("[checkPluginIntegrity] $abi .so not found at $soFile " +
+                    "(run :example-plugin:assembleDebug first)")
+                allOk = false
+                continue
+            }
+            val md = MessageDigest.getInstance("SHA-256")
+            val bytes = soFile.readBytes()
+            md.update(bytes)
+            val actualSha = md.digest().joinToString("") { byte -> "%02x".format(byte) }
+            if (actualSha != expectedSha) {
+                logger.error(
+                    "[checkPluginIntegrity] FAIL: $abi libexample_plugin.so sha256 mismatch!\n" +
+                        "  expected: $expectedSha\n" +
+                        "  actual:   $actualSha\n" +
+                        "Hint: 修改 example_plugin.cpp 后,需手动 update libs/EXAMPLE_PLUGIN_SHA256.txt\n" +
+                        "     (build 重新跑 assembleDebug 拿新 sha256)"
+                )
+                allOk = false
+            } else {
+                logger.lifecycle("[checkPluginIntegrity] OK: $abi libexample_plugin.so sha256 = $actualSha")
+            }
+        }
+
+        if (!allOk) {
+            throw GradleException(
+                "example_plugin.so sha256 verification failed — 见上方 FAIL log"
+            )
+        }
+    }
 }
