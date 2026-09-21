@@ -69,7 +69,8 @@ android {
 dependencies {
     testImplementation(libs.junit)
     androidTestImplementation(libs.androidx.junit)
-    // Sprint 31+:PluginSPI.kt 在 main 用 JNA 类型(Pointer + Library),main + androidTest 都需 JNA
-    implementation(libs.jna.aar)
-    androidTestImplementation(libs.jna.aar)
+    // Sprint 32+:从本地 :core:plugin/libs/jna-5.14.0.aar 引用(含 Linux/Android dispatch libs)
+    // 镜像 :core:plugin 的 fileTree 模式 — 离线 maven 镜像不保证 JNA AAR 可达,本地最稳
+    implementation(fileTree("libs") { include("*.aar") })
+    androidTestImplementation(fileTree("libs") { include("*.aar") })
 }
