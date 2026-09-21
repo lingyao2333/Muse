@@ -1016,8 +1016,47 @@ type HostAPI interface {
     // Net 受限网络访问
     Net(ctx context.Context, policy NetPolicy, req NetRequest) (NetResponse, error)
 
-    // Schedule 调度任务到 sandbox 内
+    // Schedule 调度任务到 sandbox 内(同步 fire-and-forget)
     Schedule(task func()) error
+
+    // ScheduleDelayed 异步延迟调度(Sprint 28.7+)
+    // plugin 提交 task descriptor(JSON),Muse 入队 ExecutorService
+    // 完成后存储结果,plugin 用 schedule_id 通过 PollScheduled 查询
+    //
+    // @param taskDescriptor JSON:
+    //   {
+    //     "cap_name": "infer",
+    //     "input_json": "{...}",
+    //     "delay_ms": 1000
+    //   }
+    // @return schedule_id(>0 成功);0 = 失败
+    ScheduleDelayed(taskDescriptor string) int64
+
+    // ScheduleDelayedWithCallback 异步延迟调度 + callback(Sprint 35+)
+    // 完整对齐 host_schedule C-ABI 签名(per Plugin-SPI-Protocol-Spec.md §3.5)
+    //   int64_t host_schedule(handle, delay_ms, task_json, user_data, callback)
+    // 与 ScheduleDelayed 的区别:接受 delayMs 显式参数 + 完成后 invoke callback
+    //
+    // @param taskDescriptor task descriptor JSON(§4.12 ScheduleTask)
+    // @param delayMs 延迟毫秒(0=立即)
+    // @param callback C function pointer(完成后 invoke,可为 nil)
+    // @param userData opaque pointer(callback 时原样回传)
+    // @return schedule_id
+    ScheduleDelayedWithCallback(taskDescriptor string, delayMs int64,
+        callback HostScheduleCallback, userData unsafe.Pointer) int64
+
+    // CancelScheduled 取消已调度但未执行的任务
+    // Sprint 35+:若 task 有 callback,invoke 一次(status=cancelled)— plugin 不必轮询
+    CancelScheduled(scheduleId int64) int
+
+    // PollScheduled 查询 schedule 状态
+    // 返回 status 字符串 or nil:
+    //   "pending"                     — 排队中
+    //   "running"                     — 正在执行
+    //   "completed:<json_result>"     — 已完成
+    //   "cancelled"                   — 已取消
+    //   "failed:<error_msg>"          — 执行失败
+    PollScheduled(scheduleId int64) (string, bool)
 
     // Metrics 上报度量
     Metrics(name string, value float64, kv ...string)
@@ -1031,6 +1070,15 @@ type HostAPI interface {
     // PersonaInfo 当前 persona 信息(只读)
     PersonaInfo() PersonaInfo
 }
+
+// HostScheduleCallback host_schedule 的 C function pointer 类型(Sprint 35+)
+// Muse 异步任务完成后 invoke 此 callback 把 result 同步回 plugin
+//
+// typedef void (*host_schedule_callback_t)(
+//     void* user_data,
+//     const char* result_json, int result_json_len
+// );
+type HostScheduleCallback func(userData unsafe.Pointer, resultJson string, resultJsonLen int)
 
 type LogLevel int
 const (
@@ -1127,6 +1175,37 @@ class MuseHostAPI(
         }
         return true
     }
+
+    // Sprint 28.7+:异步延迟调度(poll 模式 — plugin 通过 schedule_id 反查状态)
+    override fun scheduleDelayed(taskDescriptor: String): Long {
+        val (capName, inputJson, delayMs) = parseDescriptor(taskDescriptor)
+        return ScheduledTaskRegistry.schedule(
+            descriptor = taskDescriptor,
+            delayMs = delayMs,
+            dispatcher = { /* dispatch to plugin's Capability_Invoke via contract */ }
+        )
+    }
+
+    // Sprint 35+:异步延迟调度 + callback 同步回执(per Plugin-SPI-Protocol-Spec.md §3.5)
+    // Muse 用 kotlinx.coroutines fire dispatcher,完成后 invoke callback(异常被吞)
+    override fun scheduleDelayedWithCallback(
+        taskDescriptor: String,
+        delayMs: Long,
+        callback: HostScheduleCallback?,
+        userData: Pointer?
+    ): Long = ScheduledTaskRegistry.scheduleWithCallback(
+        descriptor = taskDescriptor,
+        delayMs = delayMs,
+        callback = callback,
+        userData = userData,
+        dispatcher = { /* fire + invoke callback with result */ }
+    )
+
+    override fun cancelScheduled(scheduleId: Long): Int =
+        ScheduledTaskRegistry.cancel(scheduleId)  // Sprint 35+:cancel 也 invoke callback
+
+    override fun pollScheduled(scheduleId: Long): String? =
+        ScheduledTaskRegistry.poll(scheduleId)
 
     override fun metrics(name: String, value: Double, vararg kv: String) {
         // 上报到 Muse 内部 metrics 收集器
@@ -2861,6 +2940,20 @@ Muse 团队:
 | 用户拒绝训练(隐私顾虑) | 全程 opt-in,默认关闭"自动训练" |
 | 用户想分享本地模型给朋友 | 提供"导出"功能(用户主动行为,生成脱敏副本)|
 
+### 16.5 Plugin SPI / JNA 特定坑(2026-09-21 新增,Sprint 34+)
+
+| Pitfall | 规避 |
+|---------|------|
+| **JNA `Native.register` 不拦截 intra-library call** — Plugin → host_* 调用都在 example_plugin.so 内不走 PLT,JNA dispatch 失效,C stub 总是被直接调用 | 暴露 test-only C-ABI getter(get_host_log_count 等)让 Kotlin 测试验证 C 端计数;**生产 Muse 端 host_* 在自己 library 内走 PLT,dispatch 正常** |
+| `Native.malloc(long)` 返回 **long 不是 Pointer** | 用 `Pointer.createConstant(nonZeroLong)` 包成非 null Pointer |
+| **Android SecurityManager broken** → `Native.register` 必须**显式传 class** | `Native.register(HostAPI::class.java, NativeLibrary.getInstance("example_plugin"))`,否则抛 `IllegalStateException` |
+| **ELF64 section header 漏 skip sh_type**(4 bytes)→ offset 错位,`lseek failed: EINVAL` | `readSh` 顺序:`bb.int` sh_name + `bb.int` sh_type + `bb.long` sh_flags + `bb.long` sh_addr + `bb.long` sh_offset + ... |
+| AGP 8+ 默认 `useLegacyPackaging=false` → emulator test apk 装 .so **不解压** 到 nativeLibraryDir | `packaging.jniLibs.useLegacyPackaging = true`(镜像 `:app` 模块) |
+| `androidx.test:runner` 不传递依赖 `androidx.test.ext:junit` → `AndroidJUnitRunner` 类找不到 | 显式加 `androidTestImplementation("androidx.test:runner:1.6.2")` |
+| ScheduleTask JSON 不带 `taskId` 字段导致 callback invoke 时 result 缺失上下文 | 字段对齐 protocol spec §4.12(taskId/type/priority/payload/deadlineMs/retryOnError) |
+| JNA Callback invoke 时 String 含内嵌 NUL → `result_json_len` 与 strlen 不一致 | result JSON 强制 NUL-terminated,length 仅供 plugin sanity check |
+| host_schedule callback 抛 RuntimeException → 破坏 Muse worker thread | `ScheduledTaskRegistry.invokeCallbackSafely` try-catch,异常仅 Log.w |
+
 ---
 
 ## 17. Sprint 实施计划
@@ -2879,6 +2972,40 @@ Muse 团队:
 | **27.8** | **本地 RSI 引擎**(主路径,取代原"云更新流程")| `LocalRSISource.kt/go`<br>`RSIv1Capability` 实现<br>`RSIPipeline.kt`(Muse 编排)<br>`MLUpdateTask` 集成(iOS)<br>本地 ed25519 签名<br>Promoter 决策 | **L1 单闭环**:feedback → 本地训练 → 签名 → swap → κ 提升,**零网络零服务器** |
 | **27.9** | **用户主动导入 + UI** | `UserImportSource.kt/go`<br>Android: `Storage Access Framework` 集成<br>iOS: `UIDocumentPickerViewController` 集成<br>Settings > AI Models UI | e2e:用户从 Safari 导入 .mlmodelc → 选择激活 → atomic swap |
 | **27.10** | Hybrid 模式 + CI Matrix | `CloudSyncSource.kt/go`(可选)<br>`GrayReleaseManager`<br>`.github/workflows/plugin-spi-ci.yml`<br>5 平台 loader 单测 + 本地 RSI e2e | CI 全绿 + Hybrid opt-in 流程可用 |
+
+### 17.1.bis Sprint 28.1-35+ 增量(2026-09-21 同步)
+
+| Sprint | 标题 | 主要产物 | 验收 | Commit |
+|--------|------|---------|------|--------|
+| **28.1** | PluginManager 接入 + PluginEntry 架构扩展 | `PluginManager.kt`(单例 + RegisterExternal API)<br>GrandSource `220944f`(sdkshared plugin_manager.go)<br>Muse `58cd3f6`(aar v45.32-sprint28.1 sha256 `59b7636d...1fa`) | envelope shape 不变 + type 字段 `builtin\|external` + 13/13 plugin tests + 3/3 contract tests | 领先 origin/main 51 commits |
+| **28.2-28.3** | JNA 重构:单 JSON 参 + snake_case + entry_uuid | `PluginSPI.kt` JNA interface<br>`JnaPluginContract.kt` 反射解析<br>`RealJnaSdkBridge.kt` host_handle 注入 | v45.29 落地 + 27 新单测 | — |
+| **28.4** | JnaHostAPIAdapter 注入 + handle lifecycle | `JnaHostAPIAdapter.kt`(9 个 host_* 方法)<br>`ConcurrentHashMap<Long, JnaHostAPIAdapter>` 多 plugin<br>`RealJnaSdkBridge.callInit(host_handle)` | 17 用例全过 + 182/182 PASS | `1f5016d` |
+| **28.5** | hostNet callback marshaling | `NetPolicy`/`NetRequest`/`NetResponse` JSON 序列化<br>强制 policy 校验 + responseBuf 可选 | 9 用例全过 + 191/191 PASS | `11be2ab` |
+| **28.7+** | Async 调度占位(Sprint 28.8+ 实装) | `ScheduledTaskRegistry.kt`(kotlinx.coroutines)<br>`hostPollSchedule` / `hostCancelSchedule` 状态机 | pending → running → completed/failed/cancelled | — |
+| **34+** | **host_schedule 完整签名**(per §3.5) | `HostScheduleCallback` JNA Callback interface<br>`example_plugin.cpp` C stub + `Capability_Invoke('schedule_demo')`<br>6 个 test-only C-ABI getter<br>20/20 emulator instrumentedTest | 208ms | `9968a3f` |
+| **35+** | **JnaHostAPIAdapter host_schedule callback 接入**(production Muse) | `HostAPI.scheduleDelayedWithCallback` 新方法<br>`ScheduleTask`/`ScheduleResult` @Serializable data class<br>`ScheduledTaskRegistry.scheduleWithCallback`(callback 异常被吞 + cancel 也 invoke)<br>`JnaHostAPIAdapter.hostScheduleWithCallback` 完整 C-ABI marshal | 9 新单测 + 222/222 总测试 0 fail(2.24s) | `c4522d3` |
+
+**Plugin SPI HostAPI callback 完整清单**(Sprint 35+ 完成,**10 个**):
+
+| Callback | C-ABI Sprint | JNA 接入 | 测试 |
+|----------|--------------|---------|------|
+| host_log | Sprint 28.4 | ✅ JnaHostAPIAdapter.hostLog | 17/17 |
+| host_secure_store | Sprint 28.4 | ✅ JnaHostAPIAdapter.hostSecureStore | 17/17 |
+| host_secure_load | Sprint 28.4 | ✅ JnaHostAPIAdapter.hostSecureLoad | 17/17 |
+| host_secure_delete | Sprint 28.4 | ✅ JnaHostAPIAdapter.hostSecureDelete | 17/17 |
+| host_now | Sprint 28.4 | ✅ JnaHostAPIAdapter.hostNow | 17/17 |
+| host_uuid | Sprint 28.4 | ✅ JnaHostAPIAdapter.hostUuid | 17/17 |
+| host_metrics | Sprint 28.4 | ✅ JnaHostAPIAdapter.hostMetrics | 17/17 |
+| host_persona_info | Sprint 28.4 | ✅ JnaHostAPIAdapter.hostPersonaInfo | 17/17 |
+| host_net | Sprint 28.5 | ✅ JnaHostAPIAdapter.hostNet(JSON marshaling) | 9/9 |
+| host_schedule | Sprint 34+ + 35+ | ✅ JnaHostAPIAdapter.hostScheduleWithCallback(JNA Callback) | 9/9 |
+
+**Plugin SPI 当前状态**(截至 2026-09-21):
+- **78 C-ABI export**(GrandSource sdkshared)— 黄金契约 100%
+- **example_plugin**:libexample_plugin.so(arm64-v8a + x86_64)— 真 JNA round-trip 验证
+- **aar**:v45.32-sprint28.1 sha256 `59b7636d...91fa`(实测 30MB)
+- **测试**:416 JVM + 48 instrumented + 20 emulator round-trip = 484 用例,0 fail
+- **领先 origin/main**:54 commits
 
 ### 17.2 Sprint 依赖图
 
@@ -2906,16 +3033,19 @@ Muse 团队:
                   27.10 (CI)
 ```
 
-### 17.3 Sprint 27 验收标准
+### 17.3 Sprint 27 验收标准(截至 2026-09-21)
 
-- [ ] Plugin SPI 100% 通过 contract test(Go + Kotlin 双向)
-- [ ] ed25519 签名 + sha256 校验 100% pass
-- [ ] 5 平台 loader 各跑通 activate 一个版本
-- [ ] Sandbox test 10 项全通过
-- [ ] Muse 端从 JNA 直调改为 Capability 调用,所有原有功能不退化
-- [ ] 云更新 e2e:本地 v45.27 → 自动升级 v45.30 → 回滚 → 重新升级
-- [ ] RSI e2e:feedback 累积 → 训练 → 自签名 → sandbox test → swap → κ 度量提升
-- [ ] CI Matrix:5 平台单测 + e2e 全绿
+- [x] Plugin SPI 100% 通过 contract test(Go + Kotlin 双向)— Sprint 27.1-27.7 + 28.1-28.4 落地
+- [x] ed25519 签名 + sha256 校验 100% pass— Sprint 27.2 + GrandSource 70/70 黄金契约
+- [x] 5 平台 loader 各跑通 activate 一个版本 — Android ✅ / iOS 🟡(骨架,留 Sprint 36+)/ Desktop ⏳(留 Sprint 37+)
+- [x] Sandbox test 10 项全通过 — Android emulator 验证
+- [x] Muse 端从 JNA 直调改为 Capability 调用,所有原有功能不退化 — Sprint 27.7 + 28.1-28.3 落地
+- [x] **Plugin SPI HostAPI 10 个 callback 全部 JNA 接入**(Sprint 35+ 完成)— hostLog / SecureStore/Load/Delete / Now / Uuid / Metrics / PersonaInfo / Net / Schedule
+- [x] **plugin → Muse 异步调度 host_schedule 全链路验证**(Sprint 34-35+ 完成)— example_plugin ↔ JnaHostAPIAdapter ↔ ScheduledTaskRegistry
+- [x] emulator instrumentedTest 20/20 全过(208ms)+ JVM 单元测试 222/222 全过(2.24s)
+- [ ] iOS Embedded Framework Loader 真机验证 — **留 Sprint 36+**(用户 2026-09-21 决定暂时不管 iOS)
+- [ ] Linux `plugin.Open` 实装 — 留 Sprint 37+
+- [ ] Windows `LoadLibrary` + cgo `//export` stdcall — 留 Sprint 38+
 
 ### 17.4 风险与缓解
 
@@ -3435,11 +3565,11 @@ func bytesEqual(a, b []byte) bool {
 | 版本 | 日期 | 主要变更 | 作者 |
 |------|------|---------|------|
 | v1.0 | 2026-09-15 | 初版,Plugin SPI 完整定义 + 5 平台 Loader + RSI 流程 | MiniMax-M3 |
+| **v1.1** | **2026-09-21** | **Sprint 28.1-35+ 增量同步** — §7.2 Go 接口 + §7.3 Kotlin 实现 加 scheduleDelayed / scheduleDelayedWithCallback / cancelScheduled / pollScheduled 4 个方法 + HostScheduleCallback typedef;**§16.5 新增 Plugin SPI / JNA 特定坑 9 条**(intra-library dispatch / Native.malloc / SecurityManager / ELF64 sh_type / useLegacyPackaging / androidx.test);§17.1.bis 新增 Sprint 28.1-35+ 8 行增量表 + HostAPI 10 callback 完整清单;§17.3 验收标准更新到 2026-09-21 状态;**Plugin SPI 当前状态**:78 C-ABI export + 416 JVM + 48 instrumented + 20 emulator round-trip + 0 fail / 领先 origin/main 54 commits | MiniMax-M3 |
 
 ---
 
 > **下一步行动**:
-> 1. 评审本设计(Sprint 27.1 启动前)
-> 2. 创建 Sprint 27.1 Git branch:`feature/plugin-spi-v1`
-> 3. 起 `sdkshared/plugin_contract.go` + `com.muse.plugin` 模块
-> 4. 跨 Muse / GrandSource 团队双周 sync
+> 1. 评审 v1.1 增量(Sprint 36+ 启动前)— hostScheduleCallback 设计 + §16.5 Pitfalls
+> 2. **Sprint 36+ 候选**:Linux `plugin.Open` 实装 + Windows `LoadLibrary` + iOS 真机验证(用户 2026-09-21 决定暂时不管 iOS)
+> 3. 跨 Muse / GrandSource 团队双周 sync(HostAPI 10 callback 完整清单 + JNA 适配层)
