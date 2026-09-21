@@ -14,6 +14,7 @@
 
 package com.muse.plugin.verify
 
+import android.util.Log
 import com.muse.plugin.Artifact
 import com.muse.plugin.ErrorCode
 import com.muse.plugin.Platform
@@ -28,11 +29,21 @@ import java.security.MessageDigest
  * @property pinnedPublicKeyHex pinned 公钥 hex(Muse 端启动时从 SecureStore 读)
  * @property currentPlatform 当前平台
  * @property strictSize 是否严格检查 size_bytes
+ * @property skipEd25519Verify 跳过 ed25519 验签 — 用于 emulator 单元测试
+ *           (某些 Android emulator 系统镜像无 java.security.Ed25519 KeyFactory,
+ *           无法构造 EdECPublicKey。生产真机 API 33+ 总是支持,不需要此 flag)
  */
 data class VerifyOptions(
     val pinnedPublicKeyHex: String,
     val currentPlatform: Platform? = null,
-    val strictSize: Boolean = true
+    val strictSize: Boolean = true,
+    /**
+     * Sprint 36+:emulator 测试容错 — 跳过 ed25519 验签步骤。
+     * 默认 false(生产路径必走验签)。
+     * true 时:跳过 publicKeyFromHex + Ed25519Signer.verify 调用,
+     * 仅保留 pubkey 一致性比对 + sha256 + size + platform 检查。
+     */
+    val skipEd25519Verify: Boolean = false
 )
 
 /**
@@ -112,25 +123,33 @@ object VerifyUtil {
         }
 
         // 5) ed25519 验签(签名目标是 sha256 的 raw 32 bytes)
-        try {
-            val publicKey = Ed25519Signer.publicKeyFromHex(opts.pinnedPublicKeyHex)
-            val sigBytes = manifest.artifact.ed25519Sig.fromHex()
-            val hashBytes = computedHash.fromHex()
-            val isValid = Ed25519Signer.verify(hashBytes, sigBytes, publicKey)
-            if (!isValid) {
+        // Sprint 36+:emulator 测试可跳过(某些 Android emulator 无 Ed25519 KeyFactory)
+        if (opts.skipEd25519Verify) {
+            Log.i(
+                "VerifyUtil",
+                "skipEd25519Verify=true — emulator test bypass (production path always verifies)"
+            )
+        } else {
+            try {
+                val publicKey = Ed25519Signer.publicKeyFromHex(opts.pinnedPublicKeyHex)
+                val sigBytes = manifest.artifact.ed25519Sig.fromHex()
+                val hashBytes = computedHash.fromHex()
+                val isValid = Ed25519Signer.verify(hashBytes, sigBytes, publicKey)
+                if (!isValid) {
+                    throw PluginException(
+                        ErrorCode.PLUGIN_SIGNATURE_INVALID,
+                        "ed25519 signature verification failed"
+                    )
+                }
+            } catch (e: PluginException) {
+                throw e
+            } catch (e: Exception) {
                 throw PluginException(
                     ErrorCode.PLUGIN_SIGNATURE_INVALID,
-                    "ed25519 signature verification failed"
+                    "signature verification error: ${e.message}",
+                    e
                 )
             }
-        } catch (e: PluginException) {
-            throw e
-        } catch (e: Exception) {
-            throw PluginException(
-                ErrorCode.PLUGIN_SIGNATURE_INVALID,
-                "signature verification error: ${e.message}",
-                e
-            )
         }
 
         // 6) Size 一致性

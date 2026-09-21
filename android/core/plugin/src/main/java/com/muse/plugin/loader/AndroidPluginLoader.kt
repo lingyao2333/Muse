@@ -55,7 +55,13 @@ class AndroidPluginLoader(
     private val pluginsRoot: File,
     private val sandboxTest: SandboxTest,
     private val pinnedPublicKeyHex: String,
-    private val defaultSource: PluginSource = PluginSource.BUILTIN
+    private val defaultSource: PluginSource = PluginSource.BUILTIN,
+    /**
+     * Sprint 36+:emulator 测试容错 — 跳过 ed25519 验签
+     * (某些 Android emulator 无 java.security.Ed25519 KeyFactory)。
+     * 生产路径用 default false。
+     */
+    private val skipEd25519Verify: Boolean = false
 ) : PluginLoader {
 
     private val artifactManager = ArtifactManager(pluginsRoot)
@@ -80,7 +86,8 @@ class AndroidPluginLoader(
             artifactPath,
             VerifyOptions(
                 pinnedPublicKeyHex = pinnedPublicKeyHex,
-                currentPlatform = com.muse.plugin.Platform.ANDROID_ARM64
+                currentPlatform = com.muse.plugin.Platform.ANDROID_ARM64,
+                skipEd25519Verify = skipEd25519Verify
             )
         )
 

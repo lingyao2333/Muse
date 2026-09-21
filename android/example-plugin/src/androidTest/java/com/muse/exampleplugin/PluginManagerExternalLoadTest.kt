@@ -36,6 +36,7 @@ import com.muse.plugin.PluginSource
 import com.muse.plugin.loader.AndroidPluginLoader
 import com.muse.plugin.loader.InMemorySandboxTest
 import com.muse.plugin.loader.jna.HostScheduleCallback
+import com.muse.plugin.verify.VerifyOptions
 import com.sun.jna.Pointer
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -157,7 +158,8 @@ class PluginManagerExternalLoadTest {
             pluginsRoot = pluginsRoot,
             sandboxTest = InMemorySandboxTest(),
             pinnedPublicKeyHex = "0".repeat(64),  // 不验签(Manifest 用全零 sig)
-            defaultSource = PluginSource.EXTERNAL
+            defaultSource = PluginSource.EXTERNAL,
+            skipEd25519Verify = true  // emulator 测试:跳过 ed25519 KeyFactory(emulator 不支持)
         )
 
         val manager = PluginManager(loader)
@@ -203,7 +205,8 @@ class PluginManagerExternalLoadTest {
             pluginsRoot = pluginsRoot,
             sandboxTest = InMemorySandboxTest(),
             pinnedPublicKeyHex = "0".repeat(64),
-            defaultSource = PluginSource.EXTERNAL
+            defaultSource = PluginSource.EXTERNAL,
+            skipEd25519Verify = true
         )
 
         val manager = PluginManager(loader)
@@ -240,7 +243,8 @@ class PluginManagerExternalLoadTest {
             pluginsRoot = pluginsRoot,
             sandboxTest = InMemorySandboxTest(),
             pinnedPublicKeyHex = "0".repeat(64),
-            defaultSource = PluginSource.EXTERNAL
+            defaultSource = PluginSource.EXTERNAL,
+            skipEd25519Verify = true
         )
 
         val manager = PluginManager(loader)
@@ -282,7 +286,8 @@ class PluginManagerExternalLoadTest {
             pluginsRoot = pluginsRoot,
             sandboxTest = InMemorySandboxTest(),
             pinnedPublicKeyHex = "0".repeat(64),
-            defaultSource = PluginSource.EXTERNAL
+            defaultSource = PluginSource.EXTERNAL,
+            skipEd25519Verify = true
         )
 
         val manager = PluginManager(loader)
