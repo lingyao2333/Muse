@@ -1,31 +1,25 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright (c) 2026 Muse (灵犀) Project
 //
-// RoundTripInstrumentedTest.kt — Sprint 30+ emulator round-trip 验证
+// RoundTripInstrumentedTest.kt — Sprint 31+ 真 JNA dlopen + 6 C-ABI round-trip
 //
-// Sprint 30+ 在 emulator 上验证 example_plugin.so 的 .so 装入 + ELF 结构契约
-// (不调 C-ABI symbol — 因为 emulator 容器不能加 JNA deps 到 androidTest)
+// 在 emulator 上验证 example_plugin.so 的完整契约:
+//   1. Android Runtime dlopen(System.loadLibrary)— .so 装入验证
+//   2. .so 在 apk nativeLibraryDir(装入验证)
+//   3. .so 大小 > 5KB < 1MB
+//   4. ELF .dynsym 含 6 C-ABI 符号 + JNI_OnLoad(纯 JVM ELF scan)
+//   5. JNA Native.load + dlopen + dlsym 调 6 C-ABI + Capability_Invoke
 //
-// 验证步骤:
-//   1. System.loadLibrary("example_plugin") 成功(Sprint 28.9+ .so 装入)
-//   2. libexample_plugin.so 在 apk nativeLibraryDir(.so 装入验证)
-//   3. .so 大小 > 5KB(避免空文件)
-//   4. .so 含 6 个 C-ABI 符号 + JNI_OnLoad(ELF .dynsym 字符串扫描 — Sprint 29+ 解析器内联)
-//
-// 运行(Sprint 30+ emulator 需要启动):
-//   adb install -r build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+// 运行(Sprint 31+ emulator):
+//   adb install -r example-plugin-debug-androidTest.apk
 //   adb shell am instrument -w -e class com.muse.exampleplugin.RoundTripInstrumentedTest \
 //       com.muse.exampleplugin.test/androidx.test.runner.AndroidJUnitRunner
-//
-// Sprint 30+ 限制:JNA 反射式 dlopen + dlsym 需要 :example-plugin 引入 JNA aar
-// (Android Gradle Plugin 8.x 的 androidTest sourceSet 对 fileTree AAR 路径处理限制)
-// Sprint 31+ 引入 JNA 后,扩展为 Native.load("example_plugin", PluginSPI::class.java) 验证
-// 6 个 C-ABI 符号的实际 dispatch 返回值(Sprint 30+ 当前只验证装入 + ELF)
 
 package com.muse.exampleplugin
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.sun.jna.Native
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
@@ -39,68 +33,31 @@ import java.nio.ByteOrder
 @RunWith(AndroidJUnit4::class)
 class RoundTripInstrumentedTest {
 
-    /**
-     * Sprint 30+ Step 1:Android dlopen 验证
-     *
-     * 调 System.loadLibrary → Android Runtime dlopen example_plugin.so
-     * 若 .so 缺 6 个 C-ABI 符号之一,加载本身仍可能成功(无 undefined symbol 引用),
-     * 所以后面 6 步再单独验证符号存在
-     */
+    // ====== Sprint 30+ 装入 + ELF 结构验证(无 JNA)======
+
     @Test
     fun system_loadLibrary_does_not_throw() {
-        // 加载失败会抛 UnsatisfiedLinkError,加载成功静默
         System.loadLibrary("example_plugin")
-        // 成功 — 无 assert 必要(若抛异常 JUnit 自动 fail)
     }
 
-    /**
-     * Sprint 30+ Step 2:验证 .so 物理存在于 nativeLibraryDir
-     */
     @Test
     fun lib_so_file_exists_in_native_lib_dir() {
-        val ctx = InstrumentationRegistry.getInstrumentation().context
-        val appInfo = ctx.packageManager.getApplicationInfo(ctx.packageName, 0)
-        val nativeLibDir: String = appInfo.nativeLibraryDir
+        val nativeLibDir: String = nativeLibDir()
         val soFile = File(nativeLibDir, "libexample_plugin.so")
         assertTrue("libexample_plugin.so must exist at $nativeLibDir", soFile.exists())
     }
 
-    /**
-     * Sprint 30+ Step 3:.so 大小验证(避免空文件)
-     */
     @Test
     fun lib_so_size_reasonable() {
-        val ctx = InstrumentationRegistry.getInstrumentation().context
-        val appInfo = ctx.packageManager.getApplicationInfo(ctx.packageName, 0)
-        val nativeLibDir: String = appInfo.nativeLibraryDir
-        val soFile = File(nativeLibDir, "libexample_plugin.so")
+        val soFile = File(nativeLibDir(), "libexample_plugin.so")
         assertTrue(".so exists", soFile.exists())
-        assertTrue(
-            "libexample_plugin.so size > 5KB (got ${soFile.length()})",
-            soFile.length() > 5 * 1024
-        )
-        assertTrue(
-            "libexample_plugin.so size < 1MB (got ${soFile.length()})",
-            soFile.length() < 1024 * 1024
-        )
+        assertTrue(".so size > 5KB", soFile.length() > 5 * 1024)
+        assertTrue(".so size < 1MB", soFile.length() < 1024 * 1024)
     }
 
-    /**
-     * Sprint 30+ Step 4:验证 6 个 C-ABI 符号存在于 .dynsym(纯 JVM ELF scan)
-     *
-     * 镜像 Sprint 29+ PluginElfVerifier,但简化:
-     * - 不需完整 ELF 解析,只找 .dynsym 字符串表
-     * - 不需验证 ELF64 全部 header(只读 dynsym section)
-     */
     @Test
     fun lib_so_contains_all_6_cabi_symbols() {
-        val ctx = InstrumentationRegistry.getInstrumentation().context
-        val appInfo = ctx.packageManager.getApplicationInfo(ctx.packageName, 0)
-        val nativeLibDir: String = appInfo.nativeLibraryDir
-        val soFile = File(nativeLibDir, "libexample_plugin.so")
-        assertTrue(".so exists", soFile.exists())
-
-        val symbols: Set<String> = readDynsymNames(soFile.absolutePath)
+        val symbols: Set<String> = readDynsymNames(File(nativeLibDir(), "libexample_plugin.so").absolutePath)
         val required = listOf(
             "muse_plugin_entry",
             "Plugin_Manifest",
@@ -111,20 +68,138 @@ class RoundTripInstrumentedTest {
             "JNI_OnLoad"
         )
         for (sym in required) {
-            assertTrue(
-                "required C-ABI symbol '$sym' not found in .so (parsed: ${symbols.size} symbols)",
-                symbols.contains(sym)
-            )
+            assertTrue("required C-ABI symbol '$sym' not found", symbols.contains(sym))
         }
     }
 
-    /**
-     * Sprint 30+ 简化 ELF .dynsym 解析器 — 找 section header + .dynsym + .dynstr
-     */
+    // ====== Sprint 31+ 真 JNA dlopen + 6 C-ABI round-trip ======
+
+    @Test
+    fun jna_load_and_call_muse_plugin_entry() {
+        System.loadLibrary("example_plugin")
+        val lib: PluginSPI = Native.load("example_plugin", PluginSPI::class.java)
+        val handle = lib.muse_plugin_entry()
+        assertNotNull("muse_plugin_entry must return non-null handle", handle)
+        assertTrue("handle must be non-zero Pointer", com.sun.jna.Pointer.NULL != handle)
+    }
+
+    @Test
+    fun jna_call_Plugin_Manifest_returns_valid_json() {
+        System.loadLibrary("example_plugin")
+        val lib: PluginSPI = Native.load("example_plugin", PluginSPI::class.java)
+        val handle = lib.muse_plugin_entry()
+        val manifest: String? = lib.Plugin_Manifest(handle)
+        assertNotNull("Plugin_Manifest must return non-null JSON", manifest)
+        val m: String = manifest!!
+        assertTrue("manifest should contain 'example-plugin' name, got: $m", m.contains("\"name\":\"example-plugin\""))
+        assertTrue("manifest should contain 'capabilities' field, got: $m", m.contains("\"capabilities\""))
+    }
+
+    @Test
+    fun jna_call_Plugin_Capabilities_returns_expected_array() {
+        System.loadLibrary("example_plugin")
+        val lib: PluginSPI = Native.load("example_plugin", PluginSPI::class.java)
+        val handle = lib.muse_plugin_entry()
+        val caps: String? = lib.Plugin_Capabilities(handle)
+        assertNotNull("Plugin_Capabilities must return non-null", caps)
+        val c: String = caps!!
+        assertTrue("caps should include 'infer'", c.contains("\"infer\""))
+        assertTrue("caps should include 'decide'", c.contains("\"decide\""))
+        assertTrue("caps should include 'kappa_compute'", c.contains("\"kappa_compute\""))
+    }
+
+    @Test
+    fun jna_call_Plugin_Init_returns_zero() {
+        System.loadLibrary("example_plugin")
+        val lib: PluginSPI = Native.load("example_plugin", PluginSPI::class.java)
+        val handle = lib.muse_plugin_entry()
+        val rc: Int = lib.Plugin_Init(handle, com.sun.jna.Pointer.NULL)
+        assertEquals("Plugin_Init must return 0", 0, rc)
+    }
+
+    @Test
+    fun jna_call_Plugin_Shutdown_returns_zero() {
+        System.loadLibrary("example_plugin")
+        val lib: PluginSPI = Native.load("example_plugin", PluginSPI::class.java)
+        val handle = lib.muse_plugin_entry()
+        val rc: Int = lib.Plugin_Shutdown(handle)
+        assertEquals("Plugin_Shutdown must return 0", 0, rc)
+    }
+
+    @Test
+    fun jna_call_Capability_Invoke_infer_returns_canned_response() {
+        System.loadLibrary("example_plugin")
+        val lib: PluginSPI = Native.load("example_plugin", PluginSPI::class.java)
+        val handle = lib.muse_plugin_entry()
+        val inputJson = """{"id":"test-1","messages":[{"role":"user","content":"hello"}]}"""
+        val output: String? = lib.Capability_Invoke(handle, "infer", inputJson)
+        assertNotNull("Capability_Invoke('infer') must return non-null", output)
+        val o: String = output!!
+        assertTrue("infer output should contain 'example-plugin echo'", o.contains("example-plugin echo"))
+    }
+
+    @Test
+    fun jna_call_Capability_Invoke_decide_returns_canned_response() {
+        System.loadLibrary("example_plugin")
+        val lib: PluginSPI = Native.load("example_plugin", PluginSPI::class.java)
+        val handle = lib.muse_plugin_entry()
+        val output: String? = lib.Capability_Invoke(handle, "decide", "{}")
+        assertNotNull("Capability_Invoke('decide') must return non-null", output)
+        assertTrue("decide output should contain 'LOCAL_FIRST'", output!!.contains("LOCAL_FIRST"))
+    }
+
+    @Test
+    fun jna_call_Capability_Invoke_kappa_returns_canned_response() {
+        System.loadLibrary("example_plugin")
+        val lib: PluginSPI = Native.load("example_plugin", PluginSPI::class.java)
+        val handle = lib.muse_plugin_entry()
+        val output: String? = lib.Capability_Invoke(handle, "kappa_compute", "{}")
+        assertNotNull("Capability_Invoke('kappa_compute') must return non-null", output)
+        assertTrue("kappa_compute output should contain '0.85'", output!!.contains("0.85"))
+    }
+
+    @Test
+    fun jna_call_Capability_Invoke_unknown_cap_returns_null() {
+        System.loadLibrary("example_plugin")
+        val lib: PluginSPI = Native.load("example_plugin", PluginSPI::class.java)
+        val handle = lib.muse_plugin_entry()
+        val output: String? = lib.Capability_Invoke(handle, "unknown_cap", "{}")
+        assertEquals("unknown capability should return null", null, output)
+    }
+
+    @Test
+    fun jna_full_round_trip_init_invoke_shutdown() {
+        System.loadLibrary("example_plugin")
+        val lib: PluginSPI = Native.load("example_plugin", PluginSPI::class.java)
+
+        // 1) entry
+        val handle = lib.muse_plugin_entry()
+        assertNotNull(handle)
+
+        // 2) init
+        assertEquals(0, lib.Plugin_Init(handle, com.sun.jna.Pointer.NULL))
+
+        // 3) invoke 3 个 capability
+        for (cap in listOf("infer", "decide", "kappa_compute")) {
+            val out: String? = lib.Capability_Invoke(handle, cap, "{}")
+            assertNotNull("capability '$cap' must return non-null", out)
+        }
+
+        // 4) shutdown
+        assertEquals(0, lib.Plugin_Shutdown(handle))
+    }
+
+    // ====== helpers ======
+
+    private fun nativeLibDir(): String {
+        val ctx = InstrumentationRegistry.getInstrumentation().context
+        val appInfo = ctx.packageManager.getApplicationInfo(ctx.packageName, 0)
+        return appInfo.nativeLibraryDir
+    }
+
     private fun readDynsymNames(soPath: String): Set<String> {
         val names = mutableSetOf<String>()
         RandomAccessFile(soPath, "r").use { raf ->
-            // 1) ELF64 header
             val headerBuf = ByteArray(64)
             raf.seek(0)
             raf.readFully(headerBuf)
@@ -141,23 +216,16 @@ class RoundTripInstrumentedTest {
             val eShstrndx = bb.short.toInt() and 0xFFFF
 
             val shstrtabOff = sectionDataOffset(raf, eShoff, eShstrndx, eShentsize)
-
-            // 2) 找 .dynsym + .dynstr
-            var dynsymSh: Triple<Long, Long, Int>? = null  // (offset, size, link)
+            var dynsymSh: Triple<Long, Long, Int>? = null
             var dynstrOff: Long = 0
             for (i in 0 until eShnum) {
                 val sh = readSh(raf, eShoff + i.toLong() * eShentsize.toLong())
                 val name = readCStr(raf, shstrtabOff + sh.first)
-                if (name == ".dynsym") {
-                    dynsymSh = Triple(sh.second, sh.third, sh.fourth)
-                }
-                if (name == ".dynstr") {
-                    dynstrOff = sh.second
-                }
+                if (name == ".dynsym") dynsymSh = Triple(sh.second, sh.third, sh.fourth)
+                if (name == ".dynstr") dynstrOff = sh.second
             }
-            val (dynsymOff, dynsymSize, dynsymLink) = dynsymSh ?: return names
+            val (dynsymOff, dynsymSize, _) = dynsymSh ?: return names
 
-            // 3) 遍历 .dynsym 收集符号名
             val dynsymEntries = dynsymSize / 24
             for (i in 0 until dynsymEntries) {
                 raf.seek(dynsymOff + i * 24)
@@ -172,7 +240,6 @@ class RoundTripInstrumentedTest {
         return names
     }
 
-    /** Section header → (sh_name, sh_offset, sh_size, sh_link) */
     private fun readSh(raf: RandomAccessFile, off: Long): Quad<Int, Long, Long, Int> {
         val buf = ByteArray(64)
         raf.seek(off)
@@ -181,9 +248,9 @@ class RoundTripInstrumentedTest {
         val sh_name = bb.int
         bb.long  // skip sh_flags
         bb.long  // skip sh_addr
-        val sh_offset = bb.long  // 24-31
-        val sh_size = bb.long    // 32-39
-        val sh_link = bb.int     // 40-43
+        val sh_offset = bb.long
+        val sh_size = bb.long
+        val sh_link = bb.int
         return Quad(sh_name, sh_offset, sh_size, sh_link)
     }
 
@@ -202,8 +269,5 @@ class RoundTripInstrumentedTest {
         return sb.toString()
     }
 
-    /**
-     * Quadruple 简单 data class(Kotlin stdlib 没有 Quad)
-     */
     private data class Quad<A, B, C, D>(val first: A, val second: B, val third: C, val fourth: D)
 }
