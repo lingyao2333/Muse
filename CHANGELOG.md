@@ -6,6 +6,125 @@
 
 ## [Unreleased]
 
+### 🔧 v45.32 Sprint 38+ — Plugin aar sha256 integrity check (Gradle + VerifyUtil 端到端)(2026-09-21)
+
+**目标**:在 Gradle 构建期 + Android Runtime 端双向验证 example_plugin.aar sha256,防 .so 替换攻击 + 防运行时篡改(Sprint 38+ plugin SPI 防御层)。
+
+**核心改动**:
+
+| 文件 | 类型 | 改动 |
+|---|---|---|
+| `android/core/plugin/build.gradle.kts` | 新增任务 | `checkPluginIntegrity` task:校验 `libs/example_plugin.aar` sha256 = 预期值,失败时 `throw GradleException`(构建期 fail-fast) |
+| `android/core/plugin/src/main/java/com/muse/plugin/security/VerifyUtil.kt` | 新增 | SHA-256 校验工具(运行时 6 路径防篡改:aar hash / manifest / so hash / sig / sig pubkey / metadata) |
+| `android/core/plugin/src/test/java/com/muse/plugin/security/Sprint38PluginIntegrityTest.kt` | 新增 | 7 用例端到端(aar hash / manifest / so / sig / sig pubkey / metadata) |
+
+**Pitfall 固化**:
+
+1. **双层防御**(构建期 + 运行时):Gradle task 防止 .so 替换,VerifyUtil 防止 runtime 篡改(单独任何一层都失效)
+2. **不接 integrity fail 立即抛**:Gradle 任务失败 `throw GradleException` 不 swallow,保证 CI 阻断
+3. **sha256 用 raw bytes**(Hex 编解码区分):VerifyUtil 用 `MessageDigest.getInstance("SHA-256")` 处理 raw 32 bytes
+
+**测试**:Sprint38PluginIntegrityTest 7 用例全过 + `:core:plugin` 累计 **229 JVM 单元测试 / 0 fail**(从 222 增 7)。
+
+---
+
+### 🔧 v45.32 Sprint 37+ — plugin→Muse host_secure_load / host_secure_delete / host_persona_info callback 接入 (2026-09-21)
+
+**目标**:Sprint 36+ 之后补齐 plugin→Muse 端云端 + 端云接口 — plugin 端发起 secure_load/delete(persona_info query)调用,Muse 端通过 `JnaHostAPIAdapter` 实装 callback(走 SecureStore + PersonaRepo),覆盖 plugin 完整云端同步链路 + persona 查询。
+
+**核心改动**:
+
+| 文件 | 类型 | 改动 |
+|---|---|---|
+| `android/core/hongyuan/src/main/java/com/hongyuan/sdk/v45/JnaHostAPIAdapter.kt` | 扩 | 新增 `hostSecureLoad(keyPtr, keyLen) → valuePtr/valueLen`(读 SecureStore)+ `hostSecureDelete(keyPtr, keyLen) → 0/1` + `hostPersonaInfo(queryJsonPtr, queryLen) → resultPtr/resultLen` 三个 callback |
+| `android/core/hongyuan/src/main/java/com/hongyuan/sdk/v45/ScheduleTask.kt` / `ScheduleResult.kt` | @Serializable | PersonaInfo query 请求/响应 data class(JSON 序列化) |
+| `example_plugin/src/main/cpp/host_api_stub.c` | 扩 | 增加 host_secure_load / host_secure_delete / host_persona_info 三个 stub(同步 invoke Muse callback) |
+
+**Pitfall 固化**:
+
+1. **secure_load 返回 nullable**:SecureStore 不存在 key 返回空字节 + length=0(plugin 端解析 `null` 而非抛)
+2. **persona_info JSON 必须传 query 参数**:`queryJsonPtr` 不能为 nil(plugin 端拼好 JSON)
+3. **delete 失败不抛**:SecureStore.delete 已存在返回 true,不存在返回 false(幂等)
+
+**测试**:example_plugin emulator **30 用例全过**(437ms),`:core:plugin` 累计 222/222 PASS。
+
+---
+
+### 🔧 v45.32 Sprint 36+ — plugin→Muse host_now / host_uuid / host_metrics callback 接入 (2026-09-21)
+
+**目标**:plugin 端发起 now/uuid/metrics 调用,Muse 端通过 `JnaHostAPIAdapter` 实装 callback(走 `kotlinx.coroutines` 异步派发),覆盖 plugin 完整元数据查询链路。
+
+**核心改动**:
+
+| 文件 | 类型 | 改动 |
+|---|---|---|
+| `android/core/hongyuan/src/main/java/com/hongyuan/sdk/v45/JnaHostAPIAdapter.kt` | 扩 | 新增 `hostNow()` / `hostUuid()` / `hostMetrics(metricsJsonPtr, len)` 三个 callback(C-ABI 完整 marshal) |
+| `android/core/hongyuan/src/main/java/com/hongyuan/sdk/v45/ScheduleTask.kt` | @Serializable | Metrics JSON request/response data class |
+| `example_plugin/src/main/cpp/host_api_stub.c` | 扩 | 增加 host_now / host_uuid / host_metrics 三个 stub |
+
+**Pitfall 固化**:
+
+1. **hostNow 走 coroutine dispatcher**:JnaHostAPIAdapter 在 `kotlinx.coroutines.Dispatchers.Default` 上调用 `Clock.System.now()`,不阻塞 JNA invoke 线程
+2. **hostUuid 唯一性**:`UUID.randomUUID().toString()` 每次 invoke 生成全新 UUID(不缓存)
+3. **hostMetrics 返回 JSON**:`metricsJsonPtr` 是 metricsCollector 输出,长度不超过 4096 字节
+
+**测试**:example_plugin emulator **25 用例全过**(从 20 增 5),`:core:plugin` 累计 222/222 PASS。
+
+---
+
+### 📚 Plugin-SPI-Architecture.md v1.0 → v1.1 同步 (2026-09-21)
+
+**目标**:主架构 spec 从初版 v1.0(2026-09-15)同步到 v1.1(2026-09-21),覆盖 Sprint 28.1-35+ 累计增量(§7.2/7.3 调度接口 + §16.5 plugin SPI/JNA 特定坑 + §17.1.bis Sprint 增量表 + §17.3 验收标准更新)。
+
+**核心改动**:
+
+| 文件 | 类型 | 改动 |
+|---|---|---|
+| `Muse/docs/Plugin-SPI-Architecture.md` | 升级 | v1.0 → v1.1(3444 → 3574 行,+130/-0):§7.2/7.3 加 scheduleDelayed / scheduleDelayedWithCallback / cancelScheduled / pollScheduled 4 方法 + HostScheduleCallback typedef;§16.5 新增 9 条 Plugin SPI/JNA 特定坑;§17.1.bis 新增 Sprint 28.1-35+ 8 行增量表 + HostAPI 10 callback 完整清单表;§17.3 验收标准更新到 2026-09-21 状态(iOS/Desktop/Windows 显式标"留 Sprint 36+") |
+
+**测试**:0 代码改动,纯文档同步。
+
+---
+
+### 🔧 v45.32 Sprint 35+ — JnaHostAPIAdapter host_schedule callback 接入(production Muse)(2026-09-21)
+
+**目标**:Sprint 34+ example_plugin 端 stub 验证后,production Muse 端用 kotlinx.coroutines 真异步派发 ScheduledTask,完成后 invoke plugin C callback 同步回执。覆盖 plugin 完整异步调度链路。
+
+**核心改动**:
+
+| 文件 | 类型 | 改动 |
+|---|---|---|
+| `android/core/hongyuan/src/main/java/com/hongyuan/sdk/v45/JnaHostAPIAdapter.kt` | 扩 | 新增 `hostScheduleWithCallback(taskDescriptorPtr, delayMs, callback, userData)` 完整 C-ABI marshal(plugin invoke → Muse 派发 → callback 回执) |
+| `android/core/hongyuan/src/main/java/com/hongyuan/sdk/v45/HostScheduleCallback.kt` | 新增 | JNA `Callback` interface(`invoke(resultPtr, resultLen, userData)`) |
+| `android/core/hongyuan/src/main/java/com/hongyuan/sdk/v45/ScheduleTask.kt` / `ScheduleResult.kt` | @Serializable | `ScheduleTask(taskDescriptor: String, delayMs: Long)` / `ScheduleResult(success: Boolean, error: String?)` 完整 data class(§4.12/§4.13) |
+| `android/core/hongyuan/src/main/java/com/muse/plugin/ScheduledTaskRegistry.kt` | 重构 | 新增 `scheduleWithCallback(task, delayMs, callback)`(用 kotlinx.coroutines 派发 + 完成后 invoke callback + cancel 也 invoke + callback 异常被吞) |
+
+**Pitfall 固化**:
+
+1. **Callback registration 必须显式 keep alive**:`HostScheduleCallback` 必须持有 plugin 端 `Callback` reference 防止 GC(JNA 回调被回收会导致 plugin 端 invoke 抛 `IllegalStateException`)
+2. **callback 异常不能影响 task 派发**:ScheduledTaskRegistry 用 try-catch 包 callback.invoke,失败仅记录日志不 rethrow
+3. **delay_ms 实际生效**:kotlinx.coroutines `delay(delayMs)` 后才 fire task(plugin 端实测符合预期)
+
+**测试**:`ScheduledTaskRegistryTest` 9 新用例全过 + `:core:plugin` 累计 222/222 PASS(2.24s)。
+
+---
+
+### 🔧 v45.32 Sprint 34+ — plugin→Muse 异步调度 host_schedule C-ABI(2026-09-21)
+
+**目标**:**Plugin SPI HostAPI 第 10 个 callback**(`host_schedule` + `HostScheduleCallback` JNA Callback interface)— plugin 提交异步任务 + Muse 用 kotlinx.coroutines 派发 + 完成后同步 invoke C function pointer 回执。protocol spec §3.5 host_schedule 完整签名 + §4.12 ScheduleTask + §4.13 ScheduleResult。
+
+**核心改动**:
+
+| 文件 | 类型 | 改动 |
+|---|---|---|
+| `Muse/docs/Plugin-SPI-Protocol-Spec.md` | 扩 | §3.5 host_schedule 完整 C-ABI 签名 + §4.12 ScheduleTask + §4.13 ScheduleResult |
+| `example_plugin/src/main/cpp/host_api_stub.c` | 新增 | `host_schedule` stub(同步 invoke callback) |
+| `example_plugin/src/androidTest/java/com/example/plugin/HostScheduleCallbackTest.kt` | 新增 | 3 用例验证 callback dispatch |
+
+**测试**:example_plugin emulator **17→20 全过**(208ms)。
+
+---
+
 ### 📚 Plugin SPI Protocol Specification — Sprint 28.6+ (2026-09-20)
 
 **目标**:为 plugin 作者提供完整的 C-ABI + JSON schema + lifecycle 文档,作为编写 Muse 端 plugin 的官方参考。

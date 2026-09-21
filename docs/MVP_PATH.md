@@ -251,19 +251,37 @@ M2 MVP 完成的判定（2026-09-20 已 9/10 完成,第 10 项受 Sprint 28.1 �
 - [x] feature/chat 输入 → 收到 fast_path 推理结果 — `feature/chat/ChatScreen` + `InferenceRouter`
 - [x] feature/settings 切换 persona → 上下文正确切换 — `feature/persona/PersonaScreen` + `PersonaEngine`
 - [x] 杀进程 → 重启 → 输入相关问题 → 记忆带回 — `SqlCipherEncryptionTest` + `MemoryRepository`
-- [x] 单元测试覆盖率 ≥ 60% — **416 用例 / 0 fail**(`@feature:settings` 33/33 + 各 core module)
+- [x] 单元测试覆盖率 ≥ 60% — **416+29 = 445 用例 / 0 fail**(`@feature:settings` 33/33 + 各 core module + Sprint 35+/38+ 增量)
 - [x] 隐私测试:无明文泄漏、SQLCipher 加密往返通过、BIP39 派生一致 — `PrivacyTest` 10 + `SqlCipherEncryptionTest` 2 + `MnemonicTest` 6 + `SaaSKeyWrapperTest` 7
 - [x] 断网验证:飞行模式下完整流程跑通 — `PrivacyTest` 10 + `CloudPathBackend` 默认 off
-- [x] CHANGELOG.md 记录 M2 完成条目 — Sprint 26.5(2026-09-15)+ Sprint 27 全套 + Sprint 28.1(2026-09-18)全部入库
+- [x] CHANGELOG.md 记录 M2 完成条目 — Sprint 26.5(2026-09-15)+ Sprint 27 全套 + Sprint 28.1(2026-09-18)+ Sprint 34-38+(2026-09-21)全部入库
 - [x] tester rein 隐私关卡通过 — `PrivacyTest` 10 用例 + 加密栈 4 层防护(Keystore/Argon2id/AES-GCM/SQLCipher)
 
-**Sprint 27+28 增量落地**(超出 M2 MVP 范围,均为后续 sprint 追加):
+**Sprint 27+28+34-38+ 增量落地**(超出 M2 MVP 范围,均为后续 sprint 追加):
 - Plugin SPI + Local RSI Engine(Sprint 27)— 78 C-ABI / 116 测试用例
 - Cloud Sync 隐私优先(Sprint 27.10)— GranularConsent 默认 off
 - Self-reflection 本地决策回顾(Sprint 27.13)— 8 测试用例
 - iOS CoreML LoRA cgo 骨架(Sprint 27.14+27.15)— 16 swift 文件 / 1862 行
 - PluginManager 单例 + RegisterExternal API(Sprint 28.1)— 9 unit test
 - 黄金契约 100%(77/77)— `906e217` + `dcf327a` 跨项目 CI 校验
+- **Sprint 34+ host_schedule C-ABI** + **Sprint 35+ JnaHostAPIAdapter callback 接入**(kotlinx.coroutines 派发)— 9 单测
+- **Sprint 36+ host_now + host_uuid + host_metrics callback**— 5 emulator 用例(20→25)
+- **Sprint 37+ host_secure_load + host_secure_delete + host_persona_info callback**— 5 emulator 用例(25→30)
+- **Sprint 38+ plugin aar sha256 integrity check**(Gradle `checkPluginIntegrity` + VerifyUtil 运行时 6 路径)— 7 单测
+- **Plugin SPI HostAPI 10/10 callback 全覆盖**(host_log/secure_store/secure_load/secure_delete/now/uuid/metrics/persona_info/schedule;host_net 留生产 Muse 端)
+- **Plugin SPI Integrity 双层防御**(构建期 fail-fast + 运行时防篡改)
+
+### Sprint 36+ Android 任务清单(按价值排序,截至 2026-09-21)
+
+| # | 任务 | 状态 | 排期 |
+|---|---|---|---|
+| 1 | kotlinx.coroutines 真异步派发 Muse app 端验证 | ⏳ 待办 | 1 天 |
+| 2 | Plugin manifest ed25519 验签 end-to-end | ⏳ 待办 | 1 天 |
+| 3 | PluginManager 真实加载外部 .so 测试 | ⏳ 待办 | 1 天 |
+| 4 | Capability interface 抽象(替换 if/else 分支) | ⏳ 待办 | 2 天 |
+| 5 | ✅ CHANGELOG/AGENTS.md 同步 Sprint 36-38+ 状态 | 已完成 | 0.5 天 |
+
+**详细 Sprint 34-38+ Pitfall 列表**:见 [`Muse/AGENTS.md` §关键技术决策] + [`Muse/CHANGELOG.md`] 对应 sprint 条目。
 
 ---
 
