@@ -42,6 +42,10 @@ dependencies {
     implementation(project(":core:cache"))  // Phase M: 鸿元 cache provider
     implementation(project(":core:remote"))  // Phase M4: 鸿元 remote provider (stub)
 
+    // Sprint 39: OrchestrationPathBackend 直接调 com.hongyuan.sdk.HongyuanSDK
+    // :core:hongyuan 走 implementation 不会把 fileTree aar 透出 — 这里补一份
+    implementation(files("../hongyuan/libs/hongyuan-sdk.aar"))
+
     // Kotlin 标准库
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.kotlinx.serialization.json)

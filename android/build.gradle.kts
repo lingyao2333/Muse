@@ -14,3 +14,17 @@ plugins {
     alias(libs.plugins.ksp) apply false
     alias(libs.plugins.hilt) apply false
 }
+
+// Sprint 39: AGP 8.x 禁止"本地 .aar 依赖"参与 bundle*LocalLintAar(打包 lint 发布用 AAR)
+// :core:hongyuan(hongyuan-sdk.aar + jna aar)与 :core:plugin(jna aar)走 fileTree 本地依赖,
+// release 构建会在 bundleReleaseLocalLintAar 失败 — 该任务只服务 lint 发布,APK 组装不需要。
+// 统一在 taskGraph 就绪后禁用(子项目脚本内 tasks.configureEach/afterEvaluate
+// 均会撞 :core:hongyuan checkJnaContractAlign 的惰性 task 创建上下文)。
+gradle.taskGraph.whenReady {
+    allTasks
+        .filter { it.name == "bundleReleaseLocalLintAar" || it.name == "bundleDebugLocalLintAar" }
+        .forEach {
+            logger.lifecycle("Sprint 39: disable ${it.path} (local .aar deps cannot bundle lint AAR)")
+            it.enabled = false
+        }
+}

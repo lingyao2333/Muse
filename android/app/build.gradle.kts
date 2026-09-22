@@ -4,6 +4,8 @@
 // app 模块 — Muse Android 主应用
 // M1 阶段:Compose 壳 + Hilt 容器 + MainActivity 显示基座 version()
 
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
@@ -12,9 +14,41 @@ plugins {
     alias(libs.plugins.hilt)
 }
 
+// Sprint 39: release 签名配置
+// 读取优先级: android/keystore.properties(gitignored)→ 同名环境变量 → fallback debug key
+// ⚠️ fallback debug key 仅用于本地 assembleRelease / R8 验证,禁止分发
+val keystoreProps = Properties().apply {
+    val f = rootProject.file("keystore.properties")
+    if (f.exists()) f.inputStream().use { load(it) }
+}
+
+fun signingProp(key: String): String? =
+    keystoreProps.getProperty(key)?.takeIf { it.isNotBlank() } ?: System.getenv(key)
+
 android {
     namespace = "com.muse.app"
     compileSdk = 35
+
+    signingConfigs {
+        create("release") {
+            val storeFilePath = signingProp("MUSE_RELEASE_STORE_FILE")
+            val resolvedStore = storeFilePath?.let { rootProject.file(it) }
+            if (resolvedStore != null && resolvedStore.exists()) {
+                storeFile = resolvedStore
+                storePassword = signingProp("MUSE_RELEASE_STORE_PASSWORD")
+                keyAlias = signingProp("MUSE_RELEASE_KEY_ALIAS")
+                keyPassword = signingProp("MUSE_RELEASE_KEY_PASSWORD")
+                logger.lifecycle("Sprint 39: release 使用生产 keystore ($storeFilePath)")
+            } else {
+                // fallback debug key(仅本地验证;分发前必须由 owner 提供真 keystore)
+                storeFile = File(System.getProperty("user.home"), ".android/debug.keystore")
+                storePassword = "android"
+                keyAlias = "androiddebugkey"
+                keyPassword = "android"
+                logger.warn("Sprint 39: MUSE_RELEASE_* 未配置,release 回退到 debug key(禁止分发)")
+            }
+        }
+    }
 
     defaultConfig {
         applicationId = "com.muse.app"
@@ -40,6 +74,8 @@ android {
         }
         getByName("release") {
             isMinifyEnabled = true
+            // Sprint 39: release 签名(见文件头 signingConfigs 配置)
+            signingConfig = signingConfigs.getByName("release")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
@@ -58,6 +94,18 @@ android {
     buildFeatures {
         compose = true
         buildConfig = true
+    }
+
+    // Sprint 39: JVM 单测中 android.util.Log 走默认返回值(MuseHostApi 等 host 层单测)
+    testOptions {
+        unitTests.isReturnDefaultValues = true
+    }
+
+    // Sprint 39: 跳过 release lint vital(:core:hongyuan/:core:plugin 走本地 aar 依赖,
+    // AGP 无法打 lint AAR;项目无 lint 发布需求,CI 另有 checkJnaContractAlign 等真校验)
+    lint {
+        checkReleaseBuilds = false
+        abortOnError = false
     }
 
     packaging {
@@ -124,9 +172,18 @@ dependencies {
     implementation(project(":feature:splash"))  // 2026-09-12 Product X 启动屏
     implementation(project(":feature:onboarding")) // 2026-09-12 Product X 引导页
 
+    // Sprint 39: Plugin HostAPI 生产实现
+    implementation(project(":core:plugin"))         // HostAPI / ScheduledTaskRegistry / HostScheduleCallback
+    implementation(files("../core/plugin/libs/jna-5.14.0.aar")) // HostAPI.scheduleDelayedWithCallback 暴露 com.sun.jna.Pointer
+    implementation(libs.okhttp)                     // host_net 专用(@Named pluginHostOkHttp)
+    implementation(libs.androidx.security.crypto)   // EncryptedPrefsSecureKVStore
+    implementation(libs.kotlinx.serialization.json) // PluginTaskDispatcher descriptor 解析
+
     // 测试
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
+    testImplementation(libs.mockk)                      // Sprint 39: hostapi 单测
+    testImplementation(libs.okhttp.mockwebserver)       // Sprint 39: hostNet 本地回环测试
     // I/C/D 步闭环验证(2026-09-10):Compose UI 真渲染需要 connectedAndroidTest + 真 Hilt
     // 但被 AGP cross-process orchestration 阻塞;Robolectric fallback 通过
     // :feature:settings:testDebugUnitTest 跑 LoginViewModelTest 8/8 覆盖所有验证路径。

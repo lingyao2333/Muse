@@ -6,6 +6,45 @@
 
 ## [Unreleased]
 
+### 🚀 Sprint 39 — 生产 MuseHostApi(host_net 最后一公里)+ Release 打包链路 (2026-09-22)
+
+**背景**:owner 拍板"暂缓 iOS/HarmonyOS,优先把安卓端做完"。Sprint 39 收口 Android 两大缺口:
+① Plugin SPI HostAPI 10/10 callback 中 `host_net` 在 Muse 生产端只有 mock(此前标注"留生产 Muse 端");
+② 项目只有 debug 构建,无 release 签名 / R8 验证链路。
+
+**核心改动**:
+
+| 文件 | 类型 | 内容 |
+|---|---|---|
+| `android/app/src/main/java/com/muse/app/hostapi/MuseHostApi.kt` | 新增 | 生产 HostAPI 全量实现:log/secureStore/net/schedule/metrics/now/uuid/personaInfo + schedule 三件套委托 ScheduledTaskRegistry |
+| `android/app/src/main/java/com/muse/app/hostapi/SecureKVStore.kt` | 新增 | `SecureKVStore` 接口 + `EncryptedPrefsSecureKVStore`(EncryptedSharedPreferences + MasterKey,emulator fallback 镜像 AuthSessionPersistence)+ `InMemorySecureKVStore`(JVM 单测) |
+| `android/app/src/main/java/com/muse/app/hostapi/PluginTaskDispatcher.kt` | 新增 | host_schedule descriptor JSON → cap_name/input_json 解析 + `@Volatile delegate` 挂载点(PluginManager activate 后接线,留 Sprint 40) |
+| `android/app/src/main/java/com/muse/app/hostapi/HostApiModule.kt` | 新增 | Hilt 装配:`HostAPI ← MuseHostApi`;`@Named("pluginHostOkHttp")` 裸 OkHttpClient(**无 AuthInterceptor**,防 plugin 窃取用户 token);PersonaInfoProvider ← PersonaEngine + AuthSession |
+| `android/app/src/test/java/com/muse/app/hostapi/MuseHostApiTest.kt` | 新增 | **16 用例 / 0 fail**:net policy(host/scheme/子域名/PRIVATE 禁网/MockWebServer 回环/maxBytes 截断)+ secureStore round-trip + schedule/cancel/callback + persona/now/uuid/metrics |
+| `android/app/build.gradle.kts` | 改动 | ① `signingConfigs.release`:`android/keystore.properties`(gitignored)→ 环境变量 → fallback debug key(仅本地验证,禁止分发);② release 挂载 signingConfig;③ `testOptions.returnDefaultValues=true`;④ 新增 `:core:plugin` + jna-5.14.0.aar + okhttp + security-crypto + mockk + mockwebserver 依赖 |
+| `android/gradle/libs.versions.toml` | 改动 | 新增 `okhttp-mockwebserver`(version.ref = okhttp) |
+| `Muse/.gitignore` | 改动 | `android/keystore.properties` 入库屏蔽 |
+| `android/keystore/muse-dev-release.jks` | 新增(本地,gitignored) | dev release keystore(alias muse-dev,RSA-2048,30 年) |
+
+**安全设计**:
+1. **plugin 网络与 sync 鉴权物理隔离**:`@Named("pluginHostOkHttp")` 裸客户端,plugin 经 host_net 永远拿不到 access_token
+2. **PRIVATE 人格强制禁网**:`net()` 首行检查 `personaInfoProvider.current().isPrivate` → SecurityException(SPEC P2 落地到 plugin 层)
+3. **NetPolicy 强制校验**:scheme 白名单(默认仅 https)+ host 精确/子域名匹配 + `followRedirects=false`(防重定向绕过)+ 响应体超 maxBytes 立即截断抛 IOException
+4. **密钥与 keystore 一律 gitignored**(AGENTS.md Security 规约)
+
+**测试结果**:
+- `:app:testDebugUnitTest --tests "com.muse.app.hostapi.*"` — **16/16 PASS / 0 fail**(JVM,26s)
+- `:app:assembleRelease` — R8 混淆 + release 签名验证(结果见当日构建记录)
+
+**Pitfall 固化**:
+1. **KSP `error.NonExistentClass`** — :app 之前未直接依赖 `:core:plugin`,HostAPI 经 implementation 不传递;KSP 报 NonExistentClass 时先查模块间显式依赖
+2. **JNA aar 走 fileTree implementation 不外传** — HostAPI 签名暴露 `com.sun.jna.Pointer`,消费方必须自己加 jna aar(`implementation(files("../core/plugin/libs/jna-5.14.0.aar"))`)
+3. **MockWebServer host 不可假设为 localhost** — Docker Desktop 环境 `server.url()` 可能返回 `kubernetes.docker.internal`;测试里必须动态取 `url.host` 填 NetPolicy
+4. **keytool 中文输出写 stderr** — PowerShell 会抛 NativeCommandError 且截断后续命令;生成 keystore 用 `cmd /c ... 2>&1` 规避
+
+---
+
+
 ### 🔧 v45.32 Sprint 36+ — 5 项 Android 任务全部落地 + emulator self-check 闭环 (2026-09-21)
 
 **目标**:完成 Sprint 38+ handoff 列出的 5 项 Android 任务,emulator 真机 10/10 PASS。

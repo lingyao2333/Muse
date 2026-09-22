@@ -54,6 +54,8 @@ dependencies {
     // 镜像 :core:hongyuan 的 fileTree 模式 — 离线 maven 镜像不保证 JNA AAR 可达,本地最稳
     implementation(fileTree("libs") { include("*.aar") })
 
+// Sprint 39: lint AAR 禁用逻辑在根 build.gradle.kts(taskGraph.whenReady)统一处理
+
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.kotlinx.coroutines.android)
 

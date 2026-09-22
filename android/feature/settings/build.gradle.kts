@@ -24,6 +24,9 @@ android {
 }
 
 dependencies {
+    // Sprint 39: RSI 调度直调 com.hongyuan.sdk.HongyuanSDK;模块自身 implementation 不外传 fileTree aar
+    implementation(files("../../core/hongyuan/libs/hongyuan-sdk.aar"))
+
     implementation(project(":core:protocol"))
     implementation(project(":core:memory"))
     implementation(project(":core:persona"))
