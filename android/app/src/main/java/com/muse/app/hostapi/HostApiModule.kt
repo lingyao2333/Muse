@@ -21,6 +21,8 @@ import com.muse.persona.PersonaState
 import com.muse.plugin.HostAPI
 import com.muse.plugin.PersonaInfo
 import com.muse.plugin.PluginDelegateSink
+import com.muse.plugin.PluginManager
+import com.muse.plugin.loader.AndroidPluginLoader
 import com.muse.protocol.PersonaType
 import dagger.Module
 import dagger.Provides
@@ -81,4 +83,38 @@ object HostApiModule {
     @Provides
     @Singleton
     fun providePluginDelegateSink(impl: PluginTaskDispatcherSink): PluginDelegateSink = impl
+
+    /**
+     * Sprint 40+:PluginManager 生产装配点
+     *
+     * - AndroidPluginLoader:pluginsRoot = filesDir/plugins,EXTERNAL 路径
+     *   (dlopen + RealJnaSdkBridge;dlopen 失败时 factory fallback MockJnaSdkBridge)
+     * - InMemorySandboxTest:进程内烟测(AndroidProcessSandboxTest 需 smoke_test
+     *   可执行文件,留后续 sprint 升级)
+     * - pinnedPublicKeyHex:占位(全零)— 任何 manifest 验签必然失败 = fail-closed,
+     *   owner 发布正式 plugin 时替换为真实 ed25519 公钥 hex
+     * - delegateSink = PluginTaskDispatcherSink:host_schedule → plugin
+     *   Capability_Invoke 路由在装配时即接线(无需运行时手动 set)
+     *
+     * MuseApp @Inject 本字段 → 应用启动即完成 sink 接线。
+     */
+    @Provides
+    @Singleton
+    fun providePluginManager(
+        @ApplicationContext context: Context,
+        sink: PluginDelegateSink,
+    ): PluginManager {
+        val loader = AndroidPluginLoader(
+            context = context,
+            pluginsRoot = java.io.File(context.filesDir, "plugins"),
+            sandboxTest = com.muse.plugin.loader.InMemorySandboxTest(),
+            pinnedPublicKeyHex = PLUGIN_PINNED_PUBKEY_HEX_PLACEHOLDER,
+            defaultSource = com.muse.plugin.PluginSource.EXTERNAL,
+        )
+        return PluginManager(loader).also { it.delegateSink = sink }
+    }
 }
+
+/** Sprint 40:plugin 签名公钥 pin — 占位,加载任何 plugin 都会验签失败(fail-closed) */
+private const val PLUGIN_PINNED_PUBKEY_HEX_PLACEHOLDER =
+    "0000000000000000000000000000000000000000000000000000000000000000"

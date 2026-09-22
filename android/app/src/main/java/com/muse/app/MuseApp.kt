@@ -24,6 +24,7 @@ import com.muse.local.MuseLocalProvider
 import com.muse.memory.crypto.DatabaseKeyManager
 import com.muse.memory.crypto.MemoryCrypto
 import com.muse.memory.repo.PersonaRepository
+import com.muse.plugin.PluginManager
 import dagger.hilt.android.HiltAndroidApp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -51,6 +52,8 @@ class MuseApp : Application() {
     @Inject lateinit var databaseKeyManager: DatabaseKeyManager
     /** I.2(2026-09-10): MemoryCrypto — 用 master key 喂 IKM 后启用 v2. 加密 */
     @Inject lateinit var memoryCrypto: MemoryCrypto
+    /** Sprint 40+: PluginManager 生产装配(Hilt @Provides)— 启动即完成 host_schedule sink 接线 */
+    @Inject lateinit var pluginManager: PluginManager
 
     /**
      * Phase F:应用级协程作用域
@@ -65,6 +68,9 @@ class MuseApp : Application() {
         // baseUrl 现在由 Hilt @Named("museCloudBaseUrl") 注入(见 CryptoModule.provideMuseCloudBaseUrl)。
         // 验证 BuildConfig.MUSE_CLOUD_BASE_URL 被正确注入(BuildConfig 是静态类,直接 log):
         Log.i(TAG, "F 步: MUSE_CLOUD_BASE_URL = ${BuildConfig.MUSE_CLOUD_BASE_URL}")
+
+        // Sprint 40+: PluginManager 已由 Hilt 装配,sink(host_schedule → Capability_Invoke)接线确认
+        Log.i(TAG, "Sprint 40: PluginManager wired, delegateSink attached = ${pluginManager.delegateSink != null}")
 
         // **J 步(2026-09-10)**:App 启动时从 EncryptedSharedPreferences 恢复 AuthSession
         // 不恢复 → AuthInterceptor 永远读空 token → sync 401(M4 sync 链路空转根因)

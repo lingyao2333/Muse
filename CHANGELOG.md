@@ -36,6 +36,12 @@
 2. **`runBlocking` 末语句返回值** — 测试方法末尾若是非 Unit 表达式(如 `so.delete(): Boolean`),JUnit 判定 non-void → `initializationError`;用 `assertTrue(so.delete())` 收尾
 3. **PKCS12 不支持独立 keypass** — keytool 生成时 `-keypass` 必须等于 `-storepass`(省略即可);4096 位生成耗时 >25s,长命令要分离进程跑
 
+**Sprint 40 收尾(同日 follow-up)**:
+- `HostApiModule.providePluginManager`:@Singleton 装配 `AndroidPluginLoader`(`filesDir/plugins` + `InMemorySandboxTest` + `EXTERNAL` source)+ `delegateSink = PluginTaskDispatcherSink` —— PluginManager 首次拥有生产实例化点,host_schedule 路由在 App 启动时即接线;`MuseApp @Inject` 触发装配并 log 确认
+- **fail-closed pin**:pinned pubkey 暂用全零占位(64 hex)→ 任何 plugin 验签必然失败;owner 发布正式 plugin 前必须替换为真实 ed25519 公钥
+- keystore 密码轮换(README 中 `muse-prod-2026-temp-pw` → 正式密码)**owner-deferred**:公钥指纹与 store 密码无关,分发前轮换即可;`verify-release-store.ps1` 会随 `keystore.properties` 更新自动通过
+
+
 
 ### 🚀 Sprint 39 — 生产 MuseHostApi(host_net 最后一公里)+ Release 打包链路 (2026-09-22)
 
