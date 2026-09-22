@@ -42,6 +42,12 @@ class JnaMusePluginAdapter(
     private val bridge: JnaSdkBridge,
     private val hostApi: HostAPI?
 ) : MusePlugin {
+    /**
+     * Sprint 40+:暴露 bridge 给 PluginManager.buildDispatcher()
+     * (router 通过 plugin.capability() 拿到 typed Capability,但 host_schedule 需要
+     *  通用字符串分发 — callCapability。typed 接口 + 通用入口并存。)
+     */
+    fun bridge(): JnaSdkBridge = bridge
 
     private val capabilities: Map<String, Capability> = buildMap {
         manifest.capabilities.forEach { name ->

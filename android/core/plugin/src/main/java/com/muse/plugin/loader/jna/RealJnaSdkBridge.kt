@@ -369,6 +369,13 @@ class RealJnaSdkBridge(
         return contract?.callCapability(capName, inputJson)
     }
 
+    /**
+     * Sprint 40+:override interface default,直接走 contract.callCapability
+     * PluginManager.buildDispatcher() 用此方法做通用 dispatch
+     */
+    override fun callCapability(capName: String, inputJson: String): String? =
+        invokeOrNull(capName, inputJson)
+
     // ====== JSON build helpers ======
 
     private fun buildInferenceRequest(req: com.muse.plugin.InferenceRequest): String {

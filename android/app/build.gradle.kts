@@ -50,6 +50,19 @@ android {
         }
     }
 
+    // Sprint 40: production keystore shape check
+    // muse-release-production.jks = owner 生成的生产 keystore(RSA 4096 / 30 年)
+    // 非 production store 打出的 release 产物禁止分发(见 taskGraph 警告)
+    val isReleaseStoreProduction: Boolean =
+        signingProp("MUSE_RELEASE_STORE_FILE")?.contains("muse-release-production") == true
+    ext["isReleaseStoreProduction"] = isReleaseStoreProduction
+
+    gradle.taskGraph.whenReady {
+        if (allTasks.any { it.name.contains("Release") } && !isReleaseStoreProduction) {
+            logger.warn("Sprint 40: isReleaseStoreProduction=false — release 未使用 muse-release-production.jks,产物仅限本地验证,禁止分发")
+        }
+    }
+
     defaultConfig {
         applicationId = "com.muse.app"
         minSdk = 33  // Sprint 27 升到 33 (:core:plugin 需要 EdEC API)

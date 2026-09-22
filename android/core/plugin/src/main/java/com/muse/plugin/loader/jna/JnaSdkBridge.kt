@@ -76,6 +76,16 @@ interface JnaSdkBridge {
      * @return 1 = 已取消;0 = 未找到 / 已完成 / 失败(对齐 HostAPI 返回 Int)
      */
     fun cancelScheduled(scheduleId: Long): Int
+
+    /**
+     * Sprint 40+:plugin capability 通用 dispatch(JSON in / JSON out)
+     *
+     * 默认实现返 null(仅 MockJnaSdkBridge / RealJnaSdkBridge override)。
+     * PluginManager.buildDispatcher() 用此方法路由 host_schedule 的 plugin 任务。
+     *
+     * @return Capability_Invoke 输出 JSON;null = 失败 / 不支持该 capName
+     */
+    fun callCapability(capName: String, inputJson: String): String? = null
 }
 
 /**

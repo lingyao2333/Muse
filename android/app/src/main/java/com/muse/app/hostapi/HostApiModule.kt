@@ -20,6 +20,7 @@ import com.muse.persona.PersonaEngine
 import com.muse.persona.PersonaState
 import com.muse.plugin.HostAPI
 import com.muse.plugin.PersonaInfo
+import com.muse.plugin.PluginDelegateSink
 import com.muse.protocol.PersonaType
 import dagger.Module
 import dagger.Provides
@@ -71,4 +72,13 @@ object HostApiModule {
     @Provides
     @Singleton
     fun provideHostAPI(impl: MuseHostApi): HostAPI = impl
+
+    /**
+     * Sprint 40+:暴露 sink,让 MuseApp 在装配 PluginManager 时调 setDelegateSink(sink)
+     * (PluginManager 当前无 Hilt 装配 — 由 MuseApp 手动构造并注入;
+     *  这个 provider 只确保 sink 是 @Singleton,全 app 单一)
+     */
+    @Provides
+    @Singleton
+    fun providePluginDelegateSink(impl: PluginTaskDispatcherSink): PluginDelegateSink = impl
 }

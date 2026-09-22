@@ -79,3 +79,7 @@ desktop.ini
 .vscode/
 *.swp
 *.log
+
+# Sprint 40: production keystore owner copy (contains credentials - NEVER commit)
+android/muse-release-production.README.txt
+android/keytool-gen*.log

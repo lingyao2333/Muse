@@ -6,6 +6,37 @@
 
 ## [Unreleased]
 
+### 🚀 Sprint 40 — PluginManager → PluginTaskDispatcher 委派接线 + 生产 keystore 流水线 (2026-09-22)
+
+**背景**:Sprint 39 的 `PluginTaskDispatcher.delegate` 只留了挂载点;Sprint 40 把 `PluginManager.activate()` 成功后的 plugin 能力真正注入 host_schedule 路由,并补齐生产 keystore 流水线。
+
+**核心改动**:
+
+| 文件 | 类型 | 内容 |
+|---|---|---|
+| `android/core/plugin/src/main/java/com/muse/plugin/PluginDelegateSink.kt` | 新增 | `PluginDelegateSink` 接口:`onActivated(plugin, dispatcher)` / `onDeactivated(plugin)` — 避免反向依赖 :app |
+| `android/core/plugin/src/main/java/com/muse/plugin/PluginManager.kt` | 改动 | `@Volatile var delegateSink` 属性(自动生成 Java setter);`buildDispatcher()` 用 `bridge().callCapability()` 做通用 JSON dispatch;activate 成功后先注册 capability 再 `notifyActivated`(快照立即可用);deactivate 时回调 `onDeactivated` |
+| `android/core/plugin/src/main/java/com/muse/plugin/loader/jna/JnaMusePluginAdapter.kt` | 改动 | 暴露 `bridge()`(typed Capability + 通用字符串 dispatch 并存) |
+| `android/core/plugin/src/main/java/com/muse/plugin/loader/jna/JnaSdkBridge.kt` | 改动 | 新增 `callCapability(capName, inputJson): String?` default null |
+| `android/core/plugin/src/main/java/com/muse/plugin/loader/jna/RealJnaSdkBridge.kt` | 改动 | override `callCapability` 走 `contract.callCapability`(JSON Capability_Invoke) |
+| `android/core/plugin/src/test/java/com/muse/plugin/PluginManagerSinkTest.kt` | 新增 | 5 用例:sink 收到 dispatcher 并路由到 plugin / deactivate 清空 / 无 sink 不炸 / 不支持 cap 返 null / 换 sink 以最新为准 |
+| `android/app/src/main/java/com/muse/app/hostapi/PluginTaskDispatcherSink.kt` | 新增 | 把 `onActivated` 的 dispatcher lambda 挂到 `PluginTaskDispatcher.delegate`;deactivate 清空;异常全 swallow + Log.w(接线故障不能毁掉 manager) |
+| `android/app/src/main/java/com/muse/app/hostapi/HostApiModule.kt` | 改动 | Hilt:`providePluginDelegateSink(PluginTaskDispatcherSink)`(@Singleton) |
+| `android/app/build.gradle.kts` | 改动 | `isReleaseStoreProduction` 检查:release task 触发但 store 非 `muse-release-production.jks` 时 warn(产物仅限本地验证,禁止分发) |
+| `scripts/verify-release-store.ps1` | 新增 | owner 验证脚本:keystore 存在 + gitignored + alias + RSA 4096 + 2056 到期 + SHA256 指纹比对,exit 1 = 禁止分发 |
+| `android/muse-release-production.jks` | 新增(本地,gitignored) | 生产 keystore:PKCS12,RSA 4096,有效期 10950 天(至 2056-09-14),alias `muse-release`;README(含密码,gitignored)+ `keystore.properties`(gitignored)已配好 |
+
+**测试结果**:
+- `:core:plugin:testDebugUnitTest`(含 5 个 sink 用例)— **PASS / 0 fail**
+- `:app:compileDebugKotlin`(含 KSP/Hilt 装配)— **PASS**(signingConfigs 自动读到 `muse-release-production.jks`)
+- `scripts/verify-release-store.ps1` — 8/8 PASS,SHA256 `C8E3366E…56F0F9F` 与 owner 记录一致
+
+**Pitfall 固化**:
+1. **sink 通知时机** — `notifyActivated` 必须在 capability 注册**之后**调用:dispatcher 是快照,先通知再注册会让快照为空 → 路由返 null(本轮 5 用例抓出的真 bug)
+2. **`runBlocking` 末语句返回值** — 测试方法末尾若是非 Unit 表达式(如 `so.delete(): Boolean`),JUnit 判定 non-void → `initializationError`;用 `assertTrue(so.delete())` 收尾
+3. **PKCS12 不支持独立 keypass** — keytool 生成时 `-keypass` 必须等于 `-storepass`(省略即可);4096 位生成耗时 >25s,长命令要分离进程跑
+
+
 ### 🚀 Sprint 39 — 生产 MuseHostApi(host_net 最后一公里)+ Release 打包链路 (2026-09-22)
 
 **背景**:owner 拍板"暂缓 iOS/HarmonyOS,优先把安卓端做完"。Sprint 39 收口 Android 两大缺口:

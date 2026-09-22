@@ -30,6 +30,14 @@ class PluginManager(private val loader: com.muse.plugin.loader.PluginLoader) {
     private var current: MusePlugin? = null
     private val capabilities = mutableMapOf<String, Capability>()
 
+    /**
+     * Sprint 40+:可选 sink,activate/deactivate 时回调
+     * 让 :app 把 plugin 能力注入 PluginTaskDispatcher 的 host_schedule 路由
+     * (Kotlin 自动生成 setDelegateSink(PluginDelegateSink?) 兼容 Java 调用)
+     */
+    @Volatile
+    var delegateSink: PluginDelegateSink? = null
+
 /**
      * 激活指定 manifest
      *
@@ -75,12 +83,13 @@ class PluginManager(private val loader: com.muse.plugin.loader.PluginLoader) {
             }
         }
 
-        // 替换当前 plugin
+        // 替换当前 plugin(失败路径不进入 — throw 前已 return)
         current?.shutdown()
         current = result.plugin
         capabilities.clear()
 
-        // 注册 capability 路由
+        // Sprint 40+:先注册 capability 路由,再回调 sink —
+        // 这样 sink 拿到的 dispatcher 快照已包含全部 capability(立即可用)
         @Suppress("UNCHECKED_CAST")
         manifest.capabilities.forEach { name ->
             // 通过 manifest 字符串名查找 capability
@@ -89,6 +98,8 @@ class PluginManager(private val loader: com.muse.plugin.loader.PluginLoader) {
                 capabilities[name] = cap
             }
         }
+        notifyActivated(result.plugin)
+
         Log.i(TAG, "PluginManager activated ${manifest.name} v${manifest.version} via $source, " +
                 "${capabilities.size} capabilities registered")
     }
@@ -137,9 +148,59 @@ class PluginManager(private val loader: com.muse.plugin.loader.PluginLoader) {
      * 卸载当前 plugin
      */
     fun deactivate() {
-        current?.let { loader.deactivate(it) }
+        val previous = current
+        previous?.let { loader.deactivate(it) }
         current = null
         capabilities.clear()
+        // Sprint 40+:通知 sink 清空 delegate(防老 plugin 残留)
+        if (previous != null) notifyDeactivated(previous)
+    }
+
+    /**
+     * Sprint 40+:构造 capability 路由 lambda,封装 capabilities 表查找 + 序列化异常
+     *
+     * 此 lambda 会被 sink 注入 PluginTaskDispatcher.delegate:
+     *   dispatch(capName, inputJson) -> (capabilities[capName] 的 round-trip 输出) | null
+     *
+     * 为什么不直接传 capabilities 表:让 sink 看不到内部状态,sink 只看到 input/output。
+     */
+    private fun buildDispatcher(): (String, String) -> String? {
+        val snapshot = capabilities.toMap()  // 防御性 copy,防 sink 持引用期间被改动
+        val pluginRef = current
+        return dispatcher@{ capName, inputJson ->
+            if (pluginRef == null) return@dispatcher null
+            val cap = snapshot[capName] ?: return@dispatcher null
+            try {
+                // 走 plugin 通用字符串分发(Capability_Invoke JSON);
+                // JnaMusePluginAdapter.bridge() 暴露 JnaSdkBridge,后者 override 了 callCapability
+                val adapter = pluginRef as? com.muse.plugin.loader.jna.JnaMusePluginAdapter
+                    ?: return@dispatcher null
+                adapter.bridge().callCapability(capName, inputJson)
+            } catch (e: Throwable) {
+                Log.w(TAG, "dispatcher: capability $capName threw: ${e.message}")
+                null
+            }
+        }
+    }
+
+    private fun notifyActivated(plugin: MusePlugin) {
+        val sink = delegateSink ?: return
+        try {
+            sink.onActivated(plugin, buildDispatcher())
+            Log.d(TAG, "notifyActivated(${plugin.manifest().name}) -> sink=${sink::class.java.simpleName}")
+        } catch (e: Throwable) {
+            Log.w(TAG, "notifyActivated failed (sink=${sink::class.java.simpleName}): ${e.message}")
+        }
+    }
+
+    private fun notifyDeactivated(plugin: MusePlugin) {
+        val sink = delegateSink ?: return
+        try {
+            sink.onDeactivated(plugin)
+            Log.d(TAG, "notifyDeactivated(${plugin.manifest().name}) -> sink=${sink::class.java.simpleName}")
+        } catch (e: Throwable) {
+            Log.w(TAG, "notifyDeactivated failed (sink=${sink::class.java.simpleName}): ${e.message}")
+        }
     }
 
     /**
