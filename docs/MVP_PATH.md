@@ -81,8 +81,8 @@
 | 13 | `:feature:settings` persona 切换 + CloudSync + SelfReflection + RSI Scheduler | `android/feature/settings/src/main/java/com/muse/feature/settings/` | ✅(LoginScreen + MnemonicBackup/Restore + SettingsScreen + ViewModel + 33 测试用例全过) |
 | 14 | 本地 llama.cpp v0.4.0 | `android/core/llama/src/main/cpp/`(muse_llama_jni.cpp + CMakeLists.txt) | ✅(本地推理 Provider) |
 | 15 | `proguard-rules.pro` | `android/app/proguard-rules.pro` + 各 module consumer-rules | ✅ |
-| 16 | 单元测试 | 14 测试套,**416 用例** | ✅ 0 failure / 78 skipped(SQLCipher x86_64) |
-| 17 | Compose UI / Instrumented 测试 | `**/androidTest/` | ✅ **48 instrumented 用例全过**(emulator-5554 真 JNA + Hilt DI) |
+| 16 | 单元测试 | 14 测试套,**445 用例** | ✅ 0 failure / 78 skipped(SQLCipher x86_64) |
+| 17 | Compose UI / Instrumented 测试 | `**/androidTest/` | ✅ **55 instrumented 用例全过**(emulator-5554 真 JNA + Hilt DI + Sprint 41 ModelSettings 7) |
 | 18 | 隐私测试 | PrivacyTest + SqlCipherEncryptionTest + Argon2id + MnemonicTest + SaaSKeyWrapper | ✅(24 用例覆盖) |
 | 19 | Plugin SPI + Local RSI | `android/core/plugin/` | ✅ Sprint 27 + 28.1(116 用例 + 7 plugin tests + Ed25519 androidTest) |
 | 20 | Cloud Sync(隐私优先) | `android/core/plugin/cloud/` + `:feature:sync` | ✅ Sprint 27.10 + 27.12 + 27.13(21+16+9 用例) |
@@ -90,7 +90,7 @@
 | 22 | HarmonyOS 端 | `harmonyos/` | ⏳ 仅 README |
 | 23 | Desktop 端 | `desktop/` | ⏳ 0 字节空目录 |
 
-**累计**:20 module + 416 JVM + 48 instrumented = 464 测试,**0 fail**;Sprint 26-28.1 全部落地。
+**累计**:20 module + 445 JVM + 55 instrumented = 500 测试,**0 fail**;Sprint 26-41 全部落地(领先 origin/main 72 commits)。
 
 ---
 
@@ -270,6 +270,45 @@ M2 MVP 完成的判定（2026-09-20 已 9/10 完成,第 10 项受 Sprint 28.1 �
 - **Sprint 38+ plugin aar sha256 integrity check**(Gradle `checkPluginIntegrity` + VerifyUtil 运行时 6 路径)— 7 单测
 - **Plugin SPI HostAPI 10/10 callback 全覆盖**(host_log/secure_store/secure_load/secure_delete/now/uuid/metrics/persona_info/schedule;host_net 留生产 Muse 端)
 - **Plugin SPI Integrity 双层防御**(构建期 fail-fast + 运行时防篡改)
+- **Sprint 39 生产 MuseHostApi(host_net 最后一公里)** + Release 打包链路(R8 + signingConfig)— 16 unit
+- **Sprint 40 PluginManager → PluginTaskDispatcher delegate wiring** + `muse-release-production.jks`(RSA 4096 至 2056)+ verify-release-store.ps1— 5 unit
+- **Sprint 41 AI 模型设置页(本地 GGUF + BYO 云模型)+ 接缝修复** — 见下方专项段落
+
+### Sprint 41 AI 模型设置页闭环(2026-09-23,owner 拍板"调整设置页"专项)
+
+**问题**:owner 反馈"调整设置页不知道已经做到哪一步";核对后定位为 `composable("settings")` 是 dead route,`ChatScreen` 抽屉"设置"按钮原本 `clickable { onOpenAuth() }` 误跳 Login,用户永远进不到 SettingsScreen —— 这一段才是 owner 实际卡住的位置。
+
+**新增产物**(4 commit `0bd57b4` + `8ed7bb9` + `1beaf5a` + `20f691d`):
+
+| 文件 | 职责 |
+|---|---|
+| `android/core/local/.../LocalModelManager.kt` | 扫 `filesDir/models/*.gguf`;`resolveModelPath()` 优先级 `选中 > 默认名 > 最大的 .gguf`;SAF import + DataStore 持久化选中;`MIN_MODEL_BYTES=100MB` |
+| `android/core/remote/.../ApiKeyStore.kt` | Android Keystore AES-256-GCM(`alias 'muse_byo_key'`)+ SharedPreferences ct+iv;**永不落明文** |
+| `android/core/remote/.../PrivacySettingsStore.kt` | DataStore `byo_config` → `ByoConfig(baseUrl, modelName)`;trim 处理 |
+| `android/core/remote/.../MuseRemoteProvider.kt` | BYO 重写:`POST {baseUrl}/v1/chat/completions` + Bearer key + OkHttp 60s timeout;失败 → return null → 鸿元 dispatcher 降级(Sprint 42 GAP-1 接入) |
+| `android/feature/settings/.../model/ModelSettingsScreen.kt` | LazyColumn 3 卡(本地 / 云 BYO / 隐私);`AModelSettingsViewModel` `@HiltViewModel` |
+| `android/app/src/androidTest/.../ModelSettingsInstrumentedTest.kt` | `@HiltAndroidTest` 真机验证 7 case 全过 |
+
+**接缝修复(关键)**:
+- `ChatScreen.kt:205` drawer "设置" 改 `onOpenSettings()`
+- `ChatNav.kt` 加 `onOpenSettings` 参数透传
+- `MuseNavGraph.kt` 加 `onOpenSettings = { navController.navigate(Screen.Settings.route) }`
+
+**额外顺手修**:`MuseApp.kt` 启动加载原本硬编码 `qwen3.8-1.5b-q4_k_m.gguf`,与 adb push 提示的 `dflash2-qwen38-27b-Q4_K_M.gguf` 不一致;改 `localModelManager.resolveModelPath()`。
+
+**验证**:emulator-5554 真机跑通 onboarding 跳过 → MuseCloud `/api/v1/auth/register` demo@muse.local → 12 词 backup → chat → hamburger drawer "设置" → SettingsScreen → "AI 模型" → 打开 → ModelSettingsScreen 3 卡完整渲染。ModelSettingsInstrumentedTest 7/7 PASS(`apiKeyStore_encrypts_and_decrypts_round_trip` / `apiKeyStore_blank_save_clears` / `privacySettingsStore_persists_byo_config` / `localModelManager_lists_gguf_only_and_sorted_desc` / `resolveModelPath_priority_selected_then_default_then_largest` / `resolveModelPath_filters_tiny_files` / `deleteModel_clears_selection_if_was_selected`)。
+
+**安全铁律**(AGENTS.md §Security 增量):
+1. API key 永不落明文 — `ApiKeyStore` 强约束
+2. Keystore alias 卸载重装 = key 永久丢失(UX 接受)
+3. 云模型请求直连用户 BaseURL,Muse 不经中转
+4. PRIVATE 人格永远只走本地模型(`MuseRemoteProvider` Sprint 42 接入 dispatcher 后才会被自动触发)
+
+**Pitfall 固化**(Sprint 41 新增 4 条):
+1. `adb input tap` 坐标必须靠 `uiautomator dump` 真实 bounds(Compose BasicTextField 不响应 tap logo 区)
+2. Git Bash 下 `adb pull /sdcard/ui.xml` 路径会被转 host 路径,需 `export MSYS_NO_PATHCONV=1`
+3. emulator Gmail "New in Gmail" 全屏通知会遮 app;`pm disable-user --user 0 com.google.android.gm` 可静默但连带卸载 debug app 需重 install
+4. instrumentation heap ~201MB,`writeBytes(ByteArray(200M))` 直接 OOM;改 `RandomAccessFile.setLength(N)` sparse file
 
 ### Sprint 36+ Android 任务清单(按价值排序,截至 2026-09-21)
 

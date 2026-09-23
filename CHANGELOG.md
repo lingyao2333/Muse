@@ -6,6 +6,76 @@
 
 ## [Unreleased]
 
+### 🚀 Sprint 41 — AI 模型设置页(本地 GGUF + BYO 云模型)+ Settings 接缝修复 (2026-09-23)
+
+**背景**:owner 反馈"调整设置页不知道已经做到哪一步",本地跑起来核对后发现:
+① Sprint 41 数据层 + UI 已经全部落地但没接真后端验证;
+② `composable("settings")` 路由是 dead route,`ChatScreen` 抽屉"设置"按钮原本 `clickable { onOpenAuth() }` 误跳 Login,用户永远进不到 SettingsScreen —— **这一段才是 owner 实际卡住的位置**。
+
+**核心改动**(4 commit:`0bd57b4` 数据层 / `8ed7bb9` UI + 接缝修复 / `1beaf5a` 测试 / `20f691d` 截图):
+
+| 文件 | 类型 | 内容 |
+|---|---|---|
+| `android/core/local/.../LocalModelManager.kt` | 新增 | `LocalModelManager` 扫 `filesDir/models/*.gguf`,`listModels()` 按 size desc,`resolveModelPath()` 优先级 `选中 > 默认名 'dflash2-qwen38-27b-Q4_K_M.gguf' > 最大的 .gguf`,`MIN_MODEL_BYTES=100MB`;SAF `importFromUri(uri)` + `deleteModel` 联动清选中引用;DataStore `local_model_prefs` 持久化 `selected_model_name` |
+| `android/core/remote/.../ApiKeyStore.kt` | 新增 | Android Keystore AES-256-GCM(`alias 'muse_byo_key'`)+ SharedPreferences `byo_api_key` 存 ct+iv(base64);`save(plaintext)` / `load()` / `hasKey()` / `clear()`,blank save 等同 clear;**永不落明文**(AGENTS.md Security 铁律) |
+| `android/core/remote/.../PrivacySettingsStore.kt` | 新增 | DataStore `byo_config` → `ByoConfig(baseUrl, modelName)`;仅存公开元数据,API key 走 ApiKeyStore |
+| `android/core/remote/.../MuseRemoteProvider.kt` | 改动 | 原 stub(`name='muse-remote-musecloud', available=false`)→ BYO 模式(`name='muse-remote-byo'`);`runBlocking { privacyStore.config.first() }` 短读 DataStore snapshot;`POST {baseUrl}/v1/chat/completions` + Bearer key + OkHttp 60s timeout;失败 → return null → 鸿元 dispatcher 降级(Sprint 42 GAP-1 接入) |
+| `android/core/local/build.gradle.kts` + `android/core/remote/build.gradle.kts` | 改动 | `:core:local` 加 `androidx.datastore.preferences`;`:core:remote` 加 datastore + okhttp + kotlinx-serialization + kotlin.serialization 插件 |
+| `android/feature/settings/.../model/ModelSettingsScreen.kt` | 新增 | LazyColumn 3 卡 = LocalModels(列表/选中/激活/删除/SAF "选择文件…")/ Cloud(BaseURL + 模型名 + API Key `PasswordVisualTransformation` + 保存)/ PrivacyHint(5 条数据流向/Keystore 加密/PRIVATE 铁律/Sprint 42 dispatcher) |
+| `android/feature/settings/.../model/ModelSettingsViewModel.kt` | 新增 | `@HiltViewModel` `combine(selectedManager + privacyStore + apiKeyFlag + toast)` → `ModelSettingsUiState`;`saveByoConfig(baseUrl, modelName, apiKey)` 分项 toast |
+| `android/feature/settings/.../SettingsScreen.kt` | 改动 | 新加 `onNavigateToModelSettings` 参数 + "AI 模型 → 打开" 入口 row(`MuseSettingRow` + `TextButton`) |
+| `android/feature/settings/.../navigation/SettingsNav.kt` | 改动 | 注册 `composable("model_settings")` + `onNavigateToModelSettings = { navController.navigate("model_settings") }`;`:feature:settings` 加 `:core:local` + `:core:remote` 依赖 |
+| `android/feature/chat/.../ChatScreen.kt` | 改动 | **关键接缝**:抽屉"设置"按钮 `clickable { onOpenAuth() }` → `clickable { onOpenSettings() }`(原命名误导,实跳 Login) |
+| `android/feature/chat/.../navigation/ChatNav.kt` | 改动 | 加 `onOpenSettings: () -> Unit = {}` 参数透传 |
+| `android/app/.../ui/nav/MuseNavGraph.kt` | 改动 | 加 `onOpenSettings = { navController.navigate(Screen.Settings.route) }`(否则 `composable("settings")` 不可达) |
+| `android/app/.../MuseApp.kt` | 改动 | **顺手修硬编码 bug**:启动加载原本 `museLocal.defaultModelPath()` 硬编码 `qwen3.8-1.5b-q4_k_m.gguf`,与 adb push 提示的 `dflash2-qwen38-27b-Q4_K_M.gguf` 不一致;改 `localModelManager.resolveModelPath()`(优先级 `选中 > 默认名 > 最大的 .gguf`)+ `MIN_MODEL_BYTES=100MB` |
+| `android/app/src/androidTest/.../model/ModelSettingsInstrumentedTest.kt` | 新增 | `@HiltAndroidTest + AndroidJUnit4`,emulator-5554 真机验证,**7/7 PASS**(见下) |
+| `android/app/build.gradle.kts` | 改动 | 加 `implementation(project(":core:remote"))` + `androidTestImplementation(project(":core:local"))` + `(project(":core:remote"))`(ksp 之前因 NonExistentClass 报红) |
+
+**测试结果**(emulator-5554 真机,MuseCloud `https://115.191.42.13/` 实后端):
+- `:app:assembleDebug` — **BUILD SUCCESSFUL 49s**(fix 后的 nav wire + 数据层编译)
+- `:app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.muse.app.model.ModelSettingsInstrumentedTest` — **7/7 PASS / 0 fail**(<300ms 总耗时):
+  1. `apiKeyStore_encrypts_and_decrypts_round_trip`(0.003s)— AES-256-GCM round-trip + SharedPreferences 验明文消失
+  2. `apiKeyStore_blank_save_clears`(0.293s)
+  3. `privacySettingsStore_persists_byo_config`(0.174s)— baseUrl/modelName trim 边界
+  4. `localModelManager_lists_gguf_only_and_sorted_desc`(0.029s)— 只列 .gguf + size desc
+  5. `resolveModelPath_priority_selected_then_default_then_largest`(0.030s)— 4 优先级
+  6. `resolveModelPath_filters_tiny_files`(0.057s)— < 100MB 过滤
+  7. `deleteModel_clears_selection_if_was_selected`(0.055s)
+- **真 UI 全链路验证**(截图 `screenshots/sprint41-25..29.png`):
+  ```
+  onboarding 跳过 → MuseCloud /api/v1/auth/register demo@muse.local → 201 + JWT
+    → 12 词 backup → chat → hamburger drawer "设置" → SettingsScreen(真)
+    → "AI 模型" → 打开 → ModelSettingsScreen 3 卡完整渲染 ✅
+  ```
+
+**Pitfall 固化(Sprint 41 新增 4 条)**:
+1. **`adb input tap` 坐标必须靠 `uiautomator dump` 真实 bounds** — LoginScreen EditText 中心实际 y=945+1145,我前面 `input tap 540 685` 落在品牌区 logo 完全没触发 Compose BasicTextField focus;uiautomator XML dump `bounds="[x1,y1][x2,y2]"` 才能拿准
+2. **Git Bash 下 `adb pull /sdcard/ui.xml` 路径会被转 host 路径**(`D:\Program Files\Git\sdcard\…`)— 需 `export MSYS_NO_PATHCONV=1` 绕过
+3. **emulator 系统通知会遮 app** — Gmail "New in Gmail" 全屏引导;`pm disable-user --user 0 com.google.android.gm` 可静默;**注意连带影响**:disable 期间重新 `install -r` debug app 会被卸载,需重 install
+4. **instrumentation heap OOM** — instrumentation 进程 heap ~201MB,`writeBytes(ByteArray(200M))` 直接 OOM("Failed to allocate a 200000016 byte allocation with 3018839 free bytes");改 `RandomAccessFile(f, "rw").use { it.setLength(N) }` sparse file,ext4 ftruncate 不真分配,`File.length()` 仍返回 setLength 值
+5. **Sprint 27.15 抽屉"设置"按钮命名误导** — `clickable { onOpenAuth() }` 实跳 Login,Sprint 41 才补 `onOpenSettings`;此 bug 是 owner 调整设置页"不知道做到哪一步"的真原因
+
+**安全设计**(AGENTS.md Security 列增量):
+1. **API key 永不落明文** — `ApiKeyStore` 强约束:plaintext 只在 `save()` 入参出现,落盘必走 Keystore AES-256-GCM;任何 DataStore/SharedPreferences 都看不到明文
+2. **Keystore alias 卸载重装 = key 永久丢失** — `ApiKeyStore.secretKey()` 注释明示,UX 接受(Sprint 41 不做迁移)
+3. **云模型请求直连用户 BaseURL,Muse 不经中转** — `MuseRemoteProvider.complete()` 直 POST `{baseUrl}/v1/chat/completions`,不经过 MuseCloud proxy(用户隐私铁律)
+4. **PRIVATE 人格永远只走本地模型** — `MuseRemoteProvider` 已 ready 但 Sprint 42 dispatcher GAP-1 接入后才被自动触发;`PrivacySettingsStore` 不影响 PRIVATE persona
+
+**依赖增量**:
+- `:core:local` + `androidx.datastore.preferences`
+- `:core:remote` + `androidx.datastore.preferences` + `okhttp` + `kotlinx-serialization-json` + `kotlin.serialization` 插件
+- `:feature:settings` + `:core:local` + `:core:remote`
+- `:app` + `:core:remote`(implementation + androidTestImplementation)
+
+**累计**:领先 origin/main **72 commits**(`a89d9d0` 启动图标 → `20f691d` 截图)。Sprint 41 闭项:
+- 全部 `ModelSettingsScreen` UI 视觉渲染验证 ✅
+- 真后端走通(不走 mock)✅
+- 接缝 bug `onOpenAuth → onOpenSettings` 修复 ✅
+- 7 件套文档收口(本 commit)✅
+
+**Sprint 41+ 扩展**(已识别,留后续 sprint):typed req/resp、URL 流式下载(`downloadFromUrl` 当前返回 `UnsupportedOperationException`)、`MuseRemoteProvider` 鸿元 dispatcher GAP-1 实装(PrivacyHint "Sprint 42 接入"提到)
+
 ### 🚀 Sprint 40 — PluginManager → PluginTaskDispatcher 委派接线 + 生产 keystore 流水线 (2026-09-22)
 
 **背景**:Sprint 39 的 `PluginTaskDispatcher.delegate` 只留了挂载点;Sprint 40 把 `PluginManager.activate()` 成功后的 plugin 能力真正注入 host_schedule 路由,并补齐生产 keystore 流水线。

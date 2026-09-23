@@ -2,7 +2,7 @@
 
 纯 Android 原生实现。**不使用 Flutter / React Native / 任何跨平台框架**。
 
-> **截至 2026-09-20**(M3.5 之后):
+> **截至 2026-09-23**(Sprint 41 之后):
 > - **M3.5**(2026-09-09 完成):生物认证 + lifecycle 锁定 — 默认 NOBIO 模式 + Settings 开关启用 BIO strict biometric + AppLifecycleObserver ON_STOP 30s grace period 自动 lock + ChatScreen 顶部 LockedCard 提示解锁 + BiometricGate.prompt 触发 BiometricPrompt。24/24 单元测试全过
 > - **M4 双侧完成**(2026-09-09 云 + 2026-09-17 端):muse-cloud v40.7.0 + `:feature:sync` libsodium-jna + `:core:plugin/cloud` CloudConfig/CloudSyncManager/CloudAuditLog + GranularConsent 默认 off
 > - **Sprint 27 Plugin SPI + Local RSI**(2026-09-16):`:core:plugin` 13 契约层文件 + 116 测试用例 + Ed25519 androidTest 真机验证
@@ -10,8 +10,12 @@
 > - **Sprint 27.10+27.12+27.13**(2026-09-16):Cloud push 隐私优先 + SelfReflection + DecisionLog + AdjustmentPolicy
 > - **Sprint 27.14+27.15**(2026-09-16):iOS CoreML LoRA cgo 骨架(同 commit 双 sprint,16 swift 文件 / 1862 行)
 > - **Sprint 28.1 PluginManager**(2026-09-18):aar v45.32-sprint28.1 + PluginManager 单例 + RegisterExternal API
+> - **Sprint 36-38+**(2026-09-21):Plugin SPI 10 callback + CapabilityDispatcher 抽象 + 双层 integrity 防御(emulator 10/10 PASS + JVM 243/243 + C-ABI 黄金契约 77/77)
+> - **Sprint 39**(2026-09-22):生产 MuseHostApi(host_net 最后一公里)+ Release 打包链路(R8 + signingConfig);16 unit + R8 release 签名
+> - **Sprint 40**(2026-09-22):PluginManager → PluginTaskDispatcher delegate wiring + 生产 keystore(`muse-release-production.jks` RSA 4096 至 2056)+ verify-release-store.ps1;5 unit + signingConfig
+> - **Sprint 41 AI 模型设置页**(2026-09-23):`:core:local/LocalModelManager` + `:core:remote/ApiKeyStore`(AES-256-GCM Keystore)+ `:core:remote/PrivacySettingsStore`(DataStore ByoConfig)+ `MuseRemoteProvider` BYO 重写 + `:feature:settings/.../model/ModelSettingsScreen` + 接缝修复(ChatScreen drawer "设置" 改 `onOpenSettings` → SettingsScreen,原本误跳 Login)+ MuseApp 启动加载硬编码 `qwen3.8-1.5b-q4_k_m.gguf` 改 `localModelManager.resolveModelPath()` + ModelSettingsInstrumentedTest 7/7 PASS + 真后端 `https://115.191.42.13/` 全链路走通截图(`screenshots/sprint41-25..29.png`)
 >
-> **累计**:20 module + 416 JVM + 48 instrumented = **464 测试 / 0 fail**;193M debug APK
+> **累计**:20 module + 445 JVM + 55 instrumented = **500 测试 / 0 fail**;193M debug APK
 
 ## 技术栈（实际锁定）
 

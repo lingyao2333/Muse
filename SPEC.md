@@ -156,6 +156,7 @@ RootKey (Keystore 硬件密钥, 不可导出)
 - 云端**永不**接触 DEK / RootKey;SyncKeyPair 公钥可交云做信封分发,私钥不出设备
 - 跨设备恢复:Recovery Phrase(BIP39 助记词派生 DEK 包裹密钥),丢失设备靠助记词重建
 - Room 整库 SQLCipher(passphrase 由 Keystore 包裹);DataStore 只放主题/语言等非敏感项
+- **API key 永不落明文**(Sprint 41):任何外部服务密钥(BYO 云模型 / Plugin SPI)必须走 Keystore / Keychain / HUKS `AES-256-GCM` 加密后存应用私有存储;`ApiKeyStore` 强约束:plaintext 只在 `save()` 入参出现;Keystore alias 卸载重装 = key 永久丢失(UX 已接受)
 
 ## 7. 云服务规格(muse-cloud)
 
@@ -267,7 +268,11 @@ HongyuanSDK_CStringIsOwned / FreeCString # cstring 内存契约(注:当前 mock 
 | **Sprint 27 P0** | AutoTune Scheduler + LocalRSIEngine + emulator e2e | `RSISchedulerService` Hilt DI + 真 C-ABI 端到端 | ✅ **2026-09-17 完成**:`JnaHongyuanAutoTuneClient` + `JnaHongyuanCognitiveOrchestratorClient` + 黄金契约 77/77。详见 [`../CHANGELOG.md`](../CHANGELOG.md) §[Sprint 27 P0] |
 | **Sprint 27.7** | PluginEntry 鸿元端真实现 + test13 envelope | envelope 返回 `grandsource-default` | ✅ **2026-09-18 完成**:`JnaHongyuanPluginEntryClient` + 4 emulator instrumented。详见 [`../CHANGELOG.md`](../CHANGELOG.md) §[Sprint 27.7] |
 | **Sprint 28.1** | PluginManager 接入(PluginEntry C-ABI 单例化) | PluginManager 单例 + RegisterExternal API | ✅ **2026-09-18 完成**:aar v45.32-sprint28.1(sha256 `59b7636d…91fa`,78 C-ABI)+ 9 unit test。详见 [`../CHANGELOG.md`](../CHANGELOG.md) §[Sprint 28.1] |
-| **Sprint 28.2+** | 6 项遗留(Android dlopen / Linux plugin.Open / Darwin+Windows / iOS framework / example_plugin / 删 Deprecated) | Plugin SPI 全平台 Loader | ⏳ 待排期 |
+| **Sprint 28.2+** | 6 项遗留(Android dlopen / Linux plugin.Open / Darwin+Windows / iOS framework / example_plugin / 删 Deprecated) | Plugin SPI 全平台 Loader | ✅ 已落 4/6(Sprint 36+ Android dlopen / example_plugin;Desktop/iOS ⏸️ 待 M5) |
+| **Sprint 36-38+** | Plugin SPI 10 callback + Capability interface + Plugin aar integrity | host_log/secure_store/secure_load/secure_delete/host_now/host_uuid/host_metrics/host_persona_info/host_schedule + CapabilityDispatcher 抽象层 + 9 dispatcher + 双层 integrity 防御 | ✅ **2026-09-21 完成**(Sprint 36+38+ 累计 6 commit):emulator 10/10 PASS + JVM 243/243 + C-ABI 黄金契约 77/77。详见 [`../CHANGELOG.md`](../CHANGELOG.md) §[Sprint 36-38+] + §[v45.32 Sprint 36+5 项] |
+| **Sprint 39** | 生产 MuseHostApi + Release 打包链路 | host_net 最后一公里 + R8 release 验证 | ✅ **2026-09-22 完成**:16 unit + R8 release 签名。详见 [`../CHANGELOG.md`](../CHANGELOG.md) §[Sprint 39] |
+| **Sprint 40** | PluginManager → PluginTaskDispatcher 委派接线 + 生产 keystore 流水线 | PluginDelegateSink + 5 用例 + `muse-release-production.jks` | ✅ **2026-09-22 完成**:5 unit + signingConfig + verify-release-store.ps1。详见 [`../CHANGELOG.md`](../CHANGELOG.md) §[Sprint 40] |
+| **Sprint 41** | **AI 模型设置页(本地 GGUF + BYO 云模型)+ 接缝修复** | LocalModelManager + ApiKeyStore(AES-256-GCM Keystore)+ PrivacySettingsStore + MuseRemoteProvider BYO 重写 + ModelSettingsScreen + 接缝修复(ChatScreen drawer "设置" 改 onOpenSettings → SettingsScreen)+ 真后端 `https://115.191.42.13/` 全链路走通 | ✅ **2026-09-23 完成**(4 commit `0bd57b4` + `8ed7bb9` + `1beaf5a` + `20f691d`):emulator **7/7 PASS** + 真 UI 截图(`screenshots/sprint41-25..29.png`)。详见 [`../CHANGELOG.md`](../CHANGELOG.md) §[Sprint 41] + [`../AGENTS.md`](../AGENTS.md) §Sprint 41 |
 
 ## 12. 剩余未决项(不阻塞 M0-M2)
 

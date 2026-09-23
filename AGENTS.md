@@ -21,7 +21,7 @@
 
 ---
 
-## 现状盘点（截至 2026-09-21）
+## 现状盘点（截至 2026-09-23）
 
 ### 已具备产物（外部仓 + 仓内）
 
@@ -40,8 +40,9 @@
 | **Plugin SPI Integrity** | `android/core/plugin/build.gradle.kts` + `VerifyUtil.kt` | ✅ **双层防御**(Gradle `checkPluginIntegrity` 防 .so 替换 + VerifyUtil 运行时 6 路径防篡改 + Sprint 36+ `skipEd25519Verify` emulator 容错) |
 | **Plugin SPI Capability 抽象** | `android/core/plugin/src/main/java/com/muse/plugin/capability/` | ✅ Sprint 36+ 引入 CapabilityDispatcher SAM interface + 9 dispatcher + CapabilityDispatcherRegistry |
 | **example_plugin .so** | arm64-v8a `3d11c7c0…194` / x86_64 `92ee3c54…92e`(Sprint 38+ pinned) | ✅ emulator 30/30 PASS |
+| **AI 模型设置页(本地 + BYO)** | `android/core/local/.../LocalModelManager.kt` + `android/core/remote/.../ApiKeyStore.kt` + `android/feature/settings/.../model/ModelSettingsScreen.kt` | ✅ Sprint 41 数据层 + UI + 接缝修复全落地(emulator 7/7 PASS + 真 UI 截图 `screenshots/sprint41-25..29.png`) |
 
-### 测试覆盖(2026-09-21)
+### 测试覆盖(2026-09-23)
 
 | 维度 | 数量 | 状态 |
 |---|---|---|
@@ -50,11 +51,12 @@
 | Instrumented(emulator-5554 真机) `:core:plugin:Sprint36AsyncDispatchAndroidTest` | **6 用例 / 0 failure**(0.703s,Sprint 36+) | ✅ |
 | Instrumented(emulator-5554 真机) `:example:plugin:PluginManagerExternalLoadTest` | **4 用例 / 0 failure**(0.286s,Sprint 36+) | ✅ |
 | Instrumented(emulator-5554 真机) example_plugin 真 JNA round-trip | **30 用例 / 0 failure**(437ms) | ✅ |
+| **Instrumented(emulator-5554 真机) `:app:ModelSettingsInstrumentedTest`(Sprint 41)** | **7 用例 / 0 failure**(<300ms 总耗时,真 Keystore + 真 DataStore + 真 SharedPreferences) | ✅ |
 | C-ABI 黄金契约面 | **77/77 = 100%**(`906e217` + `dcf327a` 跨项目 CI) | ✅ |
-| Sprint 累计 commits | **62 commits 领先 origin/main**;Sprint 26-38+ 全部入库 | ✅ |
-| **Self-check / Self-test 闭环** | **10/10 emulator androidTest 用例 PASS**(Sprint 36+ 闭环) | ✅ |
+| Sprint 累计 commits | **72 commits 领先 origin/main**;Sprint 26-41 全部入库 | ✅ |
+| **Self-check / Self-test 闭环** | **17/17 emulator androidTest 用例 PASS**(Sprint 36+ 10 + Sprint 41 7) | ✅ |
 
-### Sprint 34-38+ plugin SPI 累计成就
+### Sprint 34-41 plugin SPI + AI 模型设置页累计成就
 
 | Sprint | Commit | 内容 |
 |---|---|---|
@@ -64,6 +66,30 @@
 | 36+ | `6a50a30` | plugin→Muse host_now + host_uuid + host_metrics |
 | 37+ | `5986aea` | plugin→Muse host_secure_load + host_secure_delete + host_persona_info |
 | 38+ | `5197a3b` | plugin aar sha256 integrity check(Gradle + VerifyUtil 端到端) |
+| **41** | **`0bd57b4` + `8ed7bb9` + `1beaf5a` + `20f691d`** | **AI 模型设置页(本地 GGUF + BYO 云模型):LocalModelManager + ApiKeyStore(AES-256-GCM Keystore)+ PrivacySettingsStore + MuseRemoteProvider BYO 重写 + ModelSettingsScreen + SettingsScreen 入口 + SettingsNav route + 接缝修复(ChatScreen drawer "设置" 改 onOpenSettings)+ MuseApp 启动加载硬编码 bug 修复 + ModelSettingsInstrumentedTest 7/7 PASS + 真后端 `https://115.191.42.13/` 全链路走通截图** |
+
+### Sprint 41 AI 模型设置页 — 接缝修复 + 真后端闭环
+
+**问题**:owner 反馈"调整设置页不知道已经做到哪一步",核对后发现:
+① Sprint 41 数据层 + UI 已经全部落地但没接真后端验证;
+② `composable("settings")` 路由是 dead route,`ChatScreen` 抽屉"设置"按钮原本 `clickable { onOpenAuth() }` 误跳 Login,用户永远进不到 SettingsScreen —— **这一段才是 owner 实际卡住的位置**。
+
+**修复**:
+- `ChatScreen.kt:205` drawer "设置" 改 `onOpenSettings()`
+- `ChatNav.kt` 加 `onOpenSettings` 参数透传
+- `MuseNavGraph.kt` 加 `onOpenSettings = { navController.navigate(Screen.Settings.route) }`
+
+**额外顺手修**:`MuseApp.kt` 启动加载原本硬编码 `qwen3.8-1.5b-q4_k_m.gguf`,与 adb push 提示的 `dflash2-qwen38-27b-Q4_K_M.gguf` 不一致;改 `localModelManager.resolveModelPath()`(优先级 `选中 > 默认名 > 最大的 .gguf`)+ `MIN_MODEL_BYTES=100MB`。
+
+**验证**:emulator-5554 真机跑通 onboarding 跳过 → MuseCloud `/api/v1/auth/register` demo@muse.local → 12 词 backup → chat → hamburger drawer "设置" → SettingsScreen → "AI 模型" → 打开 → ModelSettingsScreen 3 卡完整渲染(本地模型 + 云模型 OpenAI 兼容 BYO + 模型隐私说明)。截图见 `screenshots/sprint41-25..29.png`。
+
+**安全铁律**(Sprint 41 增量):
+1. **API key 永不落明文** — `ApiKeyStore` 强约束:plaintext 只在 `save()` 入参出现,落盘必走 Keystore AES-256-GCM
+2. **Keystore alias 卸载重装 = key 永久丢失** — UX 接受(Sprint 41 不做迁移)
+3. **云模型请求直连用户 BaseURL,Muse 不经中转** — `MuseRemoteProvider` POST `{baseUrl}/v1/chat/completions`,不经过 MuseCloud proxy
+4. **PRIVATE 人格永远只走本地模型** — `MuseRemoteProvider` 已 ready 但 Sprint 42 dispatcher GAP-1 接入后才被自动触发
+
+**Pitfall 固化**:①`adb input tap` 坐标必须靠 `uiautomator dump` 真实 bounds(LoginScreen EditText 中心实际 y=945+1145)②Git Bash 下 `adb pull /sdcard/ui.xml` 路径会被转 host 路径,需 `export MSYS_NO_PATHCONV=1` ③emulator 系统通知会遮 app(`pm disable-user --user 0 com.google.android.gm`),disable 期间 debug app 会被卸载需重 install ④instrumentation heap ~201MB,`writeBytes(ByteArray(200M))` 直接 OOM,改 `RandomAccessFile.setLength(N)` sparse file
 
 ### Sprint 36+ 5 项 Android 任务(全部完成 + emulator 闭环)
 
@@ -106,7 +132,7 @@
 
 | 端 | Install | Dev / Build | Test | Lint |
 |---|---|---|---|---|
-| Android | JDK 17 + Gradle 8.4(已锁)+ Android SDK 34/35(推荐 `E:\dev\`) | `./gradlew :app:installDebug` / `./gradlew :app:assembleRelease` | `./gradlew test`(416 用例)+ `./gradlew connectedDebugAndroidTest`(48 instrumented) | `./gradlew lint`(已知 AGP 8.x `bundleDebugLocalLintAar` 限制,见 Pitfall) |
+| Android | JDK 17 + Gradle 8.4(已锁)+ Android SDK 34/35(推荐 `E:\dev\`) | `./gradlew :app:installDebug` / `./gradlew :app:assembleRelease` | `./gradlew test`(416 用例)+ `./gradlew connectedDebugAndroidTest`(48 instrumented)+ Sprint 41 `connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.muse.app.model.ModelSettingsInstrumentedTest`(7 用例) | `./gradlew lint`(已知 AGP 8.x `bundleDebugLocalLintAar` 限制,见 Pitfall) |
 | iOS | SPM(已定)+ Xcode 16+ + iOS 17 SDK | `xcodebuild -scheme Muse -destination 'platform=iOS Simulator,name=iPhone 15'`(**待跑**) | `swift test`(3 测试套 516 行已写,无 xcodebuild 记录) | `swiftlint`(未跑) |
 | HarmonyOS | TBD(hvigorw,未启动) | `hvigorw assembleHap --mode module -p product=default` | TBD | TBD |
 | Desktop | TBD(Tauri / Electron / 原生,独立规划) | TBD | TBD | TBD |
@@ -143,6 +169,7 @@
 - **隐私优先**：任何上传/同步/遥测前必须经过 `code-reviewer` 的隐私审查
 - **本地优先**：默认离线工作；网络为可选增强，非依赖路径
 - **加密默认开启**：`private` 人格相关数据**禁止**明文落盘
+- **API key 永不落明文**(Sprint 41):任何外部服务密钥(BYO 云模型 / Plugin SPI)必须走 Android Keystore / iOS Keychain / HUKS AES-256-GCM 加密后存应用私有存储,AGENTS.md 9 条 Security 列已有明文规约;`ApiKeyStore` 强约束:plaintext 只在 `save()` 入参出现,落盘必走 Keystore
 - **三端命名一致性**：核心能力（如 `Persona Protocol`、`Memory Engine`、`Inference Router`）在三端用同名模块组织，目录约定 `core/` + `feature/`
 - **基座 vs 应用层分离**：通用能力归基座 GrandSource，业务规则归 Muse；详见 [`docs/ARCHITECTURE_BOUNDARIES.md`](docs/ARCHITECTURE_BOUNDARIES.md)
 

@@ -81,6 +81,10 @@
 | **Sprint 27.10+27.12+27.13** | Cloud Sync 隐私优先 + Self-reflection | ✅ 完成（2026-09-16） | `:core:plugin/cloud/` + `:feature:settings/SelfReflection` |
 | **Sprint 27.14+27.15** | iOS CoreML LoRA cgo + Compose CloudSync UI | 🟡 iOS 骨架入栈 | `ios/MuseCore/MuseCoreLoRA` + `MuseCoreRSI` + `MuseCorePlugin` |
 | **Sprint 28.1** | PluginManager 接入 + RegisterExternal API | ✅ 完成（2026-09-18） | aar v45.32-sprint28.1 + 9 unit test |
+| **Sprint 36-38+** | Plugin SPI 10 callback + Capability + Integrity | ✅ 完成（2026-09-21） | `:core:plugin/` CapabilityDispatcher + 双层防御;emulator 10/10 PASS |
+| **Sprint 39** | 生产 MuseHostApi(host_net 最后一公里)+ Release 打包链路 | ✅ 完成（2026-09-22） | 16 unit + R8 release 签名 |
+| **Sprint 40** | PluginManager → PluginTaskDispatcher + 生产 keystore 流水线 | ✅ 完成（2026-09-22） | `PluginDelegateSink` + `muse-release-production.jks`(RSA 4096)+ verify-release-store.ps1 |
+| **Sprint 41** | **AI 模型设置页(本地 GGUF + BYO 云模型)+ 接缝修复** | ✅ 完成（2026-09-23） | `:core:local/LocalModelManager` + `:core:remote/ApiKeyStore`(AES-256-GCM Keystore)+ `:feature:settings/.../model/ModelSettingsScreen` + 7 instrumented 真机 PASS + 真后端 `https://115.191.42.13/` 全链路截图 |
 
 ---
 
@@ -117,6 +121,7 @@
 - **PR 涉及数据路径必须说明"该字段是密文还是元数据"**（MuseCloud 铁律，灵犀同样适用）
 - **密钥层次全量落地**：Keystore → DEK → 字段级 AES-256-GCM
 - **PRIVATE 人格强制禁云**：即使设备在线也不走 cloud_path
+- **API key 永不落明文**(Sprint 41):任何外部服务密钥(BYO 云模型 / Plugin SPI)必须走 Keystore / Keychain / HUKS `AES-256-GCM` 加密后存应用私有存储;`ApiKeyStore` 强约束:plaintext 只在 `save()` 入参出现,落盘必走 Keystore;Keystore alias 卸载重装 = key 永久丢失(UX 已接受)
 
 详细技术细节：[`architecture/crypto-spec.md`](architecture/crypto-spec.md)
 

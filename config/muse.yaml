@@ -1,7 +1,7 @@
 # 灵犀 (Muse) 运行配置骨架
-# 对应 SPEC.md §3/§6/§7/§10 + Sprint 27 Plugin SPI;
+# 对应 SPEC.md §3/§6/§7/§10 + Sprint 27 Plugin SPI + Sprint 41 AI 模型设置页;
 # 字段随里程碑逐步启用,未启用项以注释保留
-# 最后更新:2026-09-20(Sprint 28.1 收口)
+# 最后更新:2026-09-23(Sprint 41 收口)
 
 schema_version: 1
 
@@ -78,3 +78,30 @@ sync:
 cloud_auth:
   token_refresh_min: 15     # access TTL(分)
   refresh_days: 30
+
+# AI 模型设置(Sprint 41 + 接缝修复 2026-09-23)
+# 本地 GGUF 文件管理 + BYO(Bring-Your-Own)云模型 OpenAI 兼容端点
+# 数据层 + UI + 接真后端全链路验证(emulator 7/7 PASS + 截图)
+model:
+  local_manager:
+    scan_dir: filesDir/models          # :core:local/LocalModelManager.kt 扫描目录
+    min_model_bytes: 100000000         # < 100MB 视为无效 .gguf,过滤
+    default_model: "dflash2-qwen38-27b-Q4_K_M.gguf"  # 与 adb push 提示对齐(Sprint 41 修)
+    resolve_priority:                  # 启动加载优先级
+      - selected                      # DataStore 'local_model_prefs' 持久化
+      - default                       # 默认名匹配
+      - largest                       # 最大的 .gguf(>= 100MB)
+    saf_import: true                  # SAF OpenDocument picker
+  byo:                                  # BYO 云模型(OpenAI 兼容 /v1/chat/completions)
+    enabled: false                     # 用户在 Settings → AI 模型 启用
+    base_url: ""                       # 由用户在设置页填入(PrivacySettingsStore)
+    model_name: ""                     # gpt-4o-mini / deepseek-chat / qwen2.5 …
+    protocol: openai_chat_completions  # 适配 OpenAI / DeepSeek / 月之暗面 / Ollama / vLLM / LM Studio
+    timeout_sec: 60                    # OkHttp callTimeout + readTimeout
+    dispatch_gating: "sprint42-gap1"   # 鸿元 dispatcher GAP-1 接入后才被自动触发;当前 UI 仅展示配置
+    private_persona_never: true        # PRIVATE 人格永远只走本地(PrivacyHint 铁律)
+  api_key_store:
+    algorithm: AES-256-GCM             # :core:remote/ApiKeyStore.kt
+    keystore_alias: muse_byo_key       # Android Keystore alias,卸载重装 = key 永久丢失
+    prefs_file: byo_api_key            # SharedPreferences 存 ct+iv(base64),永无明文
+    blank_save_clears: true           # save("") 等同 clear()
