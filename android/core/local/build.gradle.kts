@@ -35,4 +35,7 @@ dependencies {
     // Hilt
     implementation(libs.hilt.android)
     ksp(libs.hilt.android.compiler)
+
+    // Sprint 41: 模型设置数据层(SAF 导入 + 选中持久化)
+    implementation(libs.androidx.datastore.preferences)
 }
