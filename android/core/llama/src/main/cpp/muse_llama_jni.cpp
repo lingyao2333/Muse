@@ -13,11 +13,14 @@
 
 #include <android/log.h>
 #include <jni.h>
+#include <dlfcn.h>
 #include <cstring>
 #include <string>
 #include <vector>
+#include <sys/stat.h>
 
 #include "llama.h"
+#include "ggml-backend.h"
 
 #define LOG_TAG "muse_llama"
 #define LOGi(...) __android_log_print(ANDROID_LOG_INFO,  LOG_TAG, __VA_ARGS__)
@@ -34,6 +37,60 @@ JNIEXPORT void JNICALL
 Java_com_muse_llama_MuseLlamaRuntime_nativeInit(
         JNIEnv *, jobject) {
     if (g_inited) return;
+
+    // Sprint 44: 强制 dlopen GGML CPU backend shared lib(per-variant 名称)。
+    // llama.cpp v0.4.0 GGML_CPU_ALL_VARIANTS 输出多个 variant:
+    //   - arm64-v8a: libggml-cpu-android_armv8*.so
+    //   - x86_64:    libggml-cpu-<微架构名>.so(alderlake/haswell/sandybridge/x64 等)
+    // 挑当前 ABI 匹配的加载,调 ggml_backend_cpu_init 注册 backend。
+    // 否则 llama_model_load_from_file 会抛 "no backends are loaded"。
+    const char * candidates[] = {
+        // arm64-v8a(真机主流)
+        "libggml-cpu-android_armv9.2_2.so",   // ARMv9.2
+        "libggml-cpu-android_armv9.0_1.so",   // ARMv9.0
+        "libggml-cpu-android_armv8.6_1.so",   // Cortex-A55/A76
+        "libggml-cpu-android_armv8.2_2.so",   // Cortex-A77
+        "libggml-cpu-android_armv8.2_1.so",   // Cortex-A76
+        "libggml-cpu-android_armv8.0_1.so",   // ARMv8.0
+        // x86_64(模拟器主流)
+        "libggml-cpu-alderlake.so",            // Intel 12 代
+        "libggml-cpu-cannonlake.so",
+        "libggml-cpu-cascadelake.so",
+        "libggml-cpu-icelake.so",
+        "libggml-cpu-haswell.so",              // 经典 x86_64
+        "libggml-cpu-x64.so",                  // 通用 x86_64
+        "libggml-cpu-skylakex.so",
+        "libggml-cpu-sapphirerapids.so",
+        "libggml-cpu-cooperlake.so",
+        "libggml-cpu-sandybridge.so",
+        "libggml-cpu-ivybridge.so",
+        "libggml-cpu-piledriver.so",
+        "libggml-cpu-sse42.so",
+        "libggml-cpu-zen4.so",
+        "libggml-cpu.so",                      // generic
+        nullptr,
+    };
+    void * cpu_handle = nullptr;
+    for (int i = 0; candidates[i] != nullptr; i++) {
+        cpu_handle = dlopen(candidates[i], RTLD_NOW | RTLD_GLOBAL);
+        if (cpu_handle != nullptr) {
+            LOGi("nativeInit: dlopen %s success", candidates[i]);
+            break;
+        }
+    }
+    if (cpu_handle != nullptr) {
+        using cpu_init_fn = void (*)();
+        auto cpu_init = (cpu_init_fn) dlsym(cpu_handle, "ggml_backend_cpu_init");
+        if (cpu_init != nullptr) {
+            cpu_init();
+            LOGi("nativeInit: ggml_backend_cpu_init() called");
+        } else {
+            LOGw("nativeInit: ggml_backend_cpu_init symbol not found");
+        }
+    } else {
+        LOGw("nativeInit: no libggml-cpu-android_* variant loaded");
+    }
+
     ggml_backend_load_all();
     llama_backend_init();
     g_inited = true;
@@ -50,11 +107,62 @@ Java_com_muse_llama_MuseLlamaRuntime_nativeLoadModel(
 
     // 1. 加载模型
     llama_model_params modelParams = llama_model_default_params();
-    LOGi("nativeLoadModel: loading '%s' (n_ctx=%d, n_threads=%d)", modelPath, nCtx, nThreads);
-    g_model = llama_model_load_from_file(modelPath, modelParams);
-    env->ReleaseStringUTFChars(jModelPath, modelPath);
+    modelParams.n_gpu_layers = 0;  // Sprint 44:emulator 无 GPU,强制 CPU only
+    modelParams.lazy_mode = LLAMA_LAZY_MODE_OFF;  // Sprint 44:关闭 lazy load
+    // Sprint 44 fix: v0.4.0 默认 load_mode=AUTO → use_mmap=true
+    // emulator /data 上 mmap 668MB 文件经常 EAGAIN。设 NONE 走 read-only file loader。
+    modelParams.load_mode = LLAMA_LOAD_MODE_NONE;
+    LOGi("nativeLoadModel: loading '%s' (n_ctx=%d, n_threads=%d, n_gpu_layers=%d, load_mode=%d/NONE, lazy=%d/OFF)",
+         modelPath, nCtx, nThreads, modelParams.n_gpu_layers, modelParams.load_mode, modelParams.lazy_mode);
+
+    // Sprint 44 加 progress_callback 看 llama.cpp v0.4.0 加载卡在哪
+    unsigned cur_percentage = 0;
+    modelParams.progress_callback = [](float progress, void * ctx) -> bool {
+        unsigned * cur_p = (unsigned *) ctx;
+        unsigned percentage = (unsigned) (100 * progress);
+        if (percentage > *cur_p) {
+            *cur_p = percentage;
+            LOGi("nativeLoadModel: loading progress %u%%", percentage);
+        }
+        return true;
+    };
+    modelParams.progress_callback_user_data = &cur_percentage;
+
+    // Sprint 44:用 path 接口,但 lazy_mode=OFF 让所有 tensor 全 readup(emulator 上
+    // mmap 不稳定);use_extra_bufts=false 用 default buffer。
+    // 注意:modelPath 在函数最后才 Release,中间所有 logger 都能用
+
+    // Sprint 44 debug:先 stat + 尝试直接读
+    {
+        struct stat st;
+        int rc = stat(modelPath, &st);
+        LOGi("nativeLoadModel: pre-gguf stat('%s') rc=%d errno=%d size=%ld", modelPath, rc, errno, rc == 0 ? (long)st.st_size : -1);
+        FILE * tf = fopen(modelPath, "rb");
+        if (tf) {
+            char buf[16] = {};
+            size_t nr = fread(buf, 1, 16, tf);
+            LOGi("nativeLoadModel: pre-gguf fread first 16 bytes: %zu (%.4s %.4s %.4s %.4s)",
+                 nr, buf, buf+4, buf+8, buf+12);
+            fclose(tf);
+        } else {
+            LOGe("nativeLoadModel: pre-gguf fopen failed errno=%d %s", errno, strerror(errno));
+        }
+    }
+
+    g_model = nullptr;
+    try {
+        g_model = llama_model_load_from_file(modelPath, modelParams);
+    } catch (const std::exception & ex) {
+        LOGe("nativeLoadModel: llama_model_load_from_file threw: %s", ex.what());
+        return -9;
+    }
+
+    // fclose(model_file);  // 不用 file 接口,无 fclose
+    // 注意:ReleaseStringUTFChars 移到函数最末尾
     if (!g_model) {
-        LOGe("nativeLoadModel: failed to load model");
+        LOGe("nativeLoadModel: failed to load model '%s' (errno=%d %s, path_len=%d)",
+             modelPath, errno, strerror(errno), (int)strlen(modelPath));
+        env->ReleaseStringUTFChars(jModelPath, modelPath);
         return -3;
     }
 
@@ -89,6 +197,7 @@ Java_com_muse_llama_MuseLlamaRuntime_nativeLoadModel(
     llama_sampler_chain_add(g_sampler, llama_sampler_init_temp(0.7f));
     llama_sampler_chain_add(g_sampler, llama_sampler_init_dist(42));
 
+    env->ReleaseStringUTFChars(jModelPath, modelPath);
     LOGi("nativeLoadModel: success");
     return 0;
 }

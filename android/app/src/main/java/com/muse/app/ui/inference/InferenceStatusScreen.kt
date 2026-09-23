@@ -132,7 +132,7 @@ fun InferenceStatusScreen(
                 Column(modifier = Modifier.padding(16.dp)) {
                     Text("GGUF 模型管理", style = MaterialTheme.typography.titleMedium)
                     Spacer(Modifier.height(8.dp))
-                    Text("MiniCPM-2B-dpo-Q4_5.gguf (~1.5 GB)", style = MaterialTheme.typography.bodyMedium)
+                    Text("tinyllama-1.1b-chat-v1.0.Q4_K_M.gguf (~0.7 GB)", style = MaterialTheme.typography.bodyMedium)
                     Text("状态:未下载(本地推理不可用)", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.outline)
                 }
             }

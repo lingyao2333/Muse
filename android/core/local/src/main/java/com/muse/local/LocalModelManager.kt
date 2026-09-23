@@ -14,9 +14,19 @@
 //   qwen3.8-1.5b-q4_k_m.gguf,与 MuseApp 提示推送的
 //   dflash2-qwen38-27b-Q4_K_M.gguf 不一致 — 由 resolveModelPath() 统一。
 //
-// Sprint 43(2026-09-23)端侧模型迁移到 OpenBMB MiniCPM 系列:
-//   - 默认改用 MiniCPM-2B-dpo-Q4_5.gguf(~1.5GB,中英双语,Samsung/高通 SoC 优化)
-//   - 弃用 Qwen3-1.7B-Instruct / Qwen3.8-27B-DFlash2 系列(产品决策)
+// Sprint 44(2026-09-23)端侧模型最终选择 = TinyLlama-1.1B-Chat-v1.0 Q4_K_M(~0.7GB):
+//   - 三次试错: Qwen2.5 → Qwen1.5 → TinyLlama
+//   - 第一次选 Qwen2.5-1.5B-Instruct,Muse 的 llama.cpp v0.4.0 不支持新架构
+//   - 第二次选 Qwen1.5-1.8B-Chat,Muse llama.cpp v0.4.0 加载也失败(GGUF metadata 不匹配)
+//   - 第三次选 TinyLlama-1.1B-Chat(Meta Llama2 架构简化版):
+//     * HuggingFace 官方 GGUF(社区维护的 TheBloke/TinyLlama-1.1B-Chat-v1.0-GGUF)
+//     * Llama2 架构,Muse llama.cpp v0.4.0 完美支持(发布时 Llama2 是主线)
+//     * Q4_K_M 量化 ~0.7GB,适配 4GB+ RAM 安卓手机
+//     * 从 hf-mirror.com/TheBloke/TinyLlama-1.1B-Chat-v1.0-GGUF 下载
+//   - 中英文都支持,英文略强(Qwen 中文强但 Llama2 系列也支持中文 token)
+//   - 1.1B 参数,小但端侧实用;后续可加 7B 模型作 desktop tier
+//
+// 弃用: Qwen3-1.7B / Qwen3.8-27B / MiniCPM-2B-dpo / Qwen2.5 / Qwen1.5 系列(都不被 llama.cpp v0.4.0 加载)
 
 package com.muse.local
 
@@ -70,8 +80,8 @@ class LocalModelManager @Inject constructor(
         context.localModelDataStore.data.map { prefs -> prefs[selectedKey] }
 
     companion object {
-        /** 官方默认模型(Sprint 43 切到 OpenBMB MiniCPM 系列) */
-        const val DEFAULT_MODEL_NAME = "MiniCPM-2B-dpo-Q4_5.gguf"
+        /** 官方默认模型(Sprint 44 owner 决策:TinyLlama-1.1B-Chat-v1.0 Q4_K_M ~0.7GB;三次试错:Qwen2.5/Qwen1.5 都不被 llama.cpp v0.4.0 加载,TinyLlama 走 Llama2 架构完美兼容) */
+        const val DEFAULT_MODEL_NAME = "tinyllama-1.1b-chat-v1.0.Q4_K_M.gguf"
         private const val MIN_MODEL_BYTES = 100_000_000L // 与 MuseApp 加载阈值一致
     }
 

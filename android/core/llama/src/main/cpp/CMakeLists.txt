@@ -59,6 +59,8 @@ add_library(muse_llama SHARED
 )
 
 # 链接到 llama 主库 + Android log lib
+# Sprint 44: ggml-cpu backend 不静态链接(没 libggml-cpu.a 静态库)
+# 改用 muse_llama_jni.cpp nativeInit 阶段 dlopen("libggml-cpu-*.so") 加载 + 调 ggml_backend_cpu_init
 target_link_libraries(muse_llama PRIVATE
     llama
     log

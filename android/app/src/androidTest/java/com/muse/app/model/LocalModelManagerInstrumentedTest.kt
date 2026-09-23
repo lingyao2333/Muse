@@ -91,13 +91,13 @@ class LocalModelManagerInstrumentedTest {
     /** 测试 2:resolveModelPath 4 优先级 */
     @Test
     fun resolveModelPath_priority_selected_then_default_then_largest() = runBlocking {
-        sparseFile("MiniCPM-2B-dpo-Q4_5.gguf", 120_000_000)
+        sparseFile("qwen2.5-1.5b-instruct-q4_k_m.gguf", 120_000_000)
         sparseFile("tiny.gguf", 110_000_000)
         sparseFile("huge.gguf", 300_000_000)
 
         assertEquals(
             "no selection → default name",
-            File(localModelManager.modelsDir, "MiniCPM-2B-dpo-Q4_5.gguf").absolutePath,
+            File(localModelManager.modelsDir, "qwen2.5-1.5b-instruct-q4_k_m.gguf").absolutePath,
             localModelManager.resolveModelPath(),
         )
 
@@ -111,11 +111,11 @@ class LocalModelManagerInstrumentedTest {
         localModelManager.setSelectedModel("nonexistent.gguf")
         assertEquals(
             "selected missing → fallback to default",
-            File(localModelManager.modelsDir, "MiniCPM-2B-dpo-Q4_5.gguf").absolutePath,
+            File(localModelManager.modelsDir, "qwen2.5-1.5b-instruct-q4_k_m.gguf").absolutePath,
             localModelManager.resolveModelPath(),
         )
 
-        File(localModelManager.modelsDir, "MiniCPM-2B-dpo-Q4_5.gguf").delete()
+        File(localModelManager.modelsDir, "qwen2.5-1.5b-instruct-q4_k_m.gguf").delete()
         File(localModelManager.modelsDir, "huge.gguf").delete()
         localModelManager.setSelectedModel("nonexistent.gguf")
         assertEquals(
