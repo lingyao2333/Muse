@@ -36,6 +36,8 @@ import javax.inject.Inject
 class MuseApp : Application() {
 
     @Inject lateinit var museLocal: MuseLocalProvider
+    /** Sprint 41: 模型文件管理(选中文本/默认名/最大 gguf 解析) */
+    @Inject lateinit var localModelManager: com.muse.local.LocalModelManager
     /** M3.5: 全局 lifecycle 锁定观察器(ON_STOP 30s grace + lock) */
     @Inject lateinit var appLifecycleObserver: AppLifecycleObserver
     /** Phase C:确保 MASTER 人格存在(首次启动触发 Room + SQLCipher 初始化) */
@@ -129,12 +131,12 @@ class MuseApp : Application() {
                 museLocal.init()
                 Log.i(TAG, "MuseLocalProvider initialized")
 
-                // 2. 异步检查并加载模型
-                val modelPath = museLocal.defaultModelPath()
-                val modelFile = java.io.File(modelPath)
-                if (modelFile.exists() && modelFile.length() > 100_000_000) {
+                // 2. 异步检查并加载模型(Sprint 41:通过 LocalModelManager 解析选中/默认/最大)
+                val resolvedPath = localModelManager.resolveModelPath()
+                val modelFile = resolvedPath?.let { java.io.File(it) }
+                if (modelFile != null && modelFile.exists()) {
                     Log.i(TAG, "Loading model: ${modelFile.absolutePath} (${modelFile.length() / 1_000_000} MB)")
-                    val success = museLocal.loadModel(modelPath)
+                    val success = museLocal.loadModel(modelFile.absolutePath)
                     if (success) {
                         Log.i(TAG, "✓ Model loaded — FastPathBackend will use local inference")
                     } else {
@@ -143,9 +145,9 @@ class MuseApp : Application() {
                 } else {
                     Log.w(
                         TAG,
-                        "⚠ Model not found at $modelPath — please push GGUF model to:\n" +
-                            "  ${filesDir.absolutePath}/models/dflash2-qwen38-27b-Q4_K_M.gguf\n" +
-                            "  (1091 MB; from E:\\ai_model\\phone\\dflash2-qwen38-27b-Q4_K_M.gguf)"
+                        "⚠ No usable GGUF model in ${filesDir.absolutePath}/models/ — push one, e.g.:\n" +
+                            "  adb push dflash2-qwen38-27b-Q4_K_M.gguf ${filesDir.absolutePath}/models/\n" +
+                            "(也可在 Settings → AI 模型 管理页导入/下载)"
                     )
                 }
             } catch (e: Throwable) {

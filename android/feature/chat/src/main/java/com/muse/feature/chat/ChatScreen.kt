@@ -84,6 +84,7 @@ import kotlinx.coroutines.launch
 fun ChatScreen(
     onOpenPersonaSwitch: () -> Unit = {},
     onOpenAuth: () -> Unit = {},
+    onOpenSettings: () -> Unit = {},
     viewModel: ChatViewModel = hiltViewModel(),
 ) {
     val personaState by viewModel.personaState.collectAsState()
@@ -197,12 +198,12 @@ fun ChatScreen(
                     }
                     Spacer(Modifier.weight(1f))
 
-                    // 底部设置入口
+                    // 底部设置入口(Sprint 41+:接到 settings 路由,不再误跳 Login)
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(12.dp))
-                            .clickable { onOpenAuth() }
+                            .clickable { onOpenSettings() }
                             .padding(vertical = 12.dp, horizontal = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {

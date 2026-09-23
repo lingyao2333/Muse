@@ -55,6 +55,8 @@ fun SettingsScreen(
     // Sprint 27.15: 云端同步 + 自反思 nav 入口
     onNavigateToCloudSync: () -> Unit = {},
     onNavigateToSelfReflection: () -> Unit = {},
+    // Sprint 41: AI 模型设置
+    onNavigateToModelSettings: () -> Unit = {},
 ) {
     val sdkVersion by viewModel.sdkVersion.collectAsState()
     val activePersona by viewModel.activePersona.collectAsState()
@@ -153,6 +155,18 @@ fun SettingsScreen(
                         showDivider = true,
                         trailing = {
                             androidx.compose.material3.TextButton(onClick = onNavigateToCloudSync) {
+                                Text("打开")
+                            }
+                        },
+                    )
+                    // Sprint 41: AI 模型设置(本地 GGUF + 远程推理)
+                    MuseSettingRow(
+                        label = "AI 模型",
+                        value = "本地 + 远程配置",
+                        valueColor = MaterialTheme.colorScheme.primary,
+                        showDivider = true,
+                        trailing = {
+                            androidx.compose.material3.TextButton(onClick = onNavigateToModelSettings) {
                                 Text("打开")
                             }
                         },

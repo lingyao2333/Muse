@@ -178,6 +178,7 @@ fun MuseNavGraph(
             chatScreen(
                 onOpenPersonaSwitch = { navController.navigate(Screen.Personas.route) },
                 onOpenAuth = { navController.navigate(Screen.Auth.route) },
+                onOpenSettings = { navController.navigate(Screen.Settings.route) },
             )
             // 主 Tab 2:人格管理
             personaScreen()

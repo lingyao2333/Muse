@@ -32,6 +32,8 @@ dependencies {
     implementation(project(":core:persona"))
     implementation(project(":core:crypto"))
     implementation(project(":core:hongyuan"))
+    implementation(project(":core:local"))
+    implementation(project(":core:remote"))
     implementation(project(":feature:sync"))
     implementation(project(":core:designsystem"))
     // Sprint 27.15: CloudSync UI + Self-reflection UI 消费 :core:plugin Controller/Service

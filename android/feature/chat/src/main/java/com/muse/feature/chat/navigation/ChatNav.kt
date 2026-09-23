@@ -23,11 +23,13 @@ import com.muse.feature.chat.ChatScreen
 fun NavGraphBuilder.chatScreen(
     onOpenPersonaSwitch: () -> Unit = {},
     onOpenAuth: () -> Unit = {},
+    onOpenSettings: () -> Unit = {},
 ) {
     composable("chat") {
         ChatScreen(
             onOpenPersonaSwitch = onOpenPersonaSwitch,
             onOpenAuth = onOpenAuth,
+            onOpenSettings = onOpenSettings,
         )
     }
 }

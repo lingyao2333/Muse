@@ -37,6 +37,8 @@ fun NavGraphBuilder.settingsScreen(
             // Sprint 27.15: 加 Cloud Sync + Self Reflection 入口
             onNavigateToCloudSync = { navController.navigate("cloud_sync") },
             onNavigateToSelfReflection = { navController.navigate("self_reflection") },
+            // Sprint 41: AI 模型设置(本地模型 + 远程配置)
+            onNavigateToModelSettings = { navController.navigate("model_settings") },
         )
     }
     composable("login") {
@@ -79,6 +81,12 @@ fun NavGraphBuilder.settingsScreen(
     }
     composable("self_reflection") {
         com.muse.feature.settings.reflection.SelfReflectionScreen(
+            onNavigateBack = { navController.popBackStack() },
+        )
+    }
+    // Sprint 41: AI 模型设置
+    composable("model_settings") {
+        com.muse.feature.settings.model.ModelSettingsScreen(
             onNavigateBack = { navController.popBackStack() },
         )
     }
