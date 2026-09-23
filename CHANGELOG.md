@@ -6,6 +6,52 @@
 
 ## [Unreleased]
 
+### 🚀 Sprint 42 — GAP-1 鸿元 dispatcher 接入: MuseHybridDispatcher 调度矩阵 + PRIVATE 铁律 + 23/23 单测 PASS (2026-09-23)
+
+**背景**:Sprint 41 MuseRemoteProvider BYO 重写完成但 dispatcher 路径从未触发 — 原本 FastPathBackend hardcode `mode=OFFLINE_FIRST`,意味着 `MuseRemoteProvider` 永远不会被自动调度。PrivacyHint 也写了"云端调用要等 Sprint 42(GAP-1)接入鸿元 dispatcher 后才会被自动触发"。
+
+**核心改动**(3 commit `d81cc95` + `f63c736` + `300b346`):
+
+| 文件 | 类型 | 内容 |
+|---|---|---|
+| `android/core/protocol/.../HongyuanHybridProvider.kt` | 改动 | `HybridRequest` 加 `isPrivate: Boolean = false` 字段;上层(FastPathBackend)按 `request.personaType` 填入 |
+| `android/core/inference/.../FastPathBackend.kt` | 改动 | **关键修复** — 原本 hardcode `mode=OFFLINE_FIRST` 改为决策矩阵:`PRIVATE`/`isOffline` → `OFFLINE`;`cloudEnabled=true + 非 PRIVATE + 非离线` → `ONLINE_FIRST`;其它 → `OFFLINE_FIRST`。`isPrivate = request.personaType == PRIVATE` |
+| `android/core/inference/.../MuseHybridDispatcher.kt` | 改动 | 注释更新 — Sprint 42 GAP-1 接入说明,HybridMode 5 种调度顺序已实现 |
+| `android/core/remote/.../MuseRemoteProvider.kt` | 改动 | `complete()` 第一行 `if (request.isPrivate) return null` — PRIVATE 铁律防御双层(dispatcher OFFLINE 模式短路 + 这里显式 check) |
+| `android/core/remote/build.gradle.kts` | 改动 | testImplementation 加 `mockwebserver` + `mockk` |
+| `android/core/inference/build.gradle.kts` | 改动 | testImplementation 加 `mockwebserver` + `mockk` + `mockk.agent`(mock final class) |
+| `android/gradle/libs.versions.toml` | 改动 | 新增 `mockk-agent` alias |
+| `android/core/remote/src/test/.../MuseRemoteProviderTest.kt` | 新增 | **10 case** MockWebServer 真 HTTP round-trip + PRIVATE check + Authorization header + 请求体 |
+| `android/core/inference/src/test/.../MuseHybridDispatcherTest.kt` | 新增 | **13 case** 5 mode 调度矩阵 + 降级链 + status() |
+
+**测试结果**(JVM,无 instrumented):
+- `./gradlew :core:remote:testDebugUnitTest --tests MuseRemoteProviderTest` — **10/10 PASS / 0 fail**(<300ms 总耗时)
+  - 关键 case:`complete_round_trip_through_mock_openai_endpoint`(真 HTTP 200 + JSON 解析 → `HybridResponse.Success(fromOnline=true, source="remote-byo")`)
+  - 关键 case:`complete_returns_null_when_request_is_private`(`isPrivate=true → 立即 return null,0 个 HTTP 请求,模拟器日志验证 MockWebServer.requestCount=0`)
+  - 关键 case:`complete_sends_bearer_authorization_header`(Bearer 直传用户 BYO,Muse 不经中转)
+- `./gradlew :core:inference:testDebugUnitTest --tests MuseHybridDispatcherTest` — **13/13 PASS / 0 fail**
+  - 关键 case:`offline_mode_skips_remote_provider`(OFFLINE 模式严格跳过 remote provider)
+  - 关键 case:`online_mode_skips_local_provider`(ONLINE 模式严格跳过 local provider)
+  - 关键 case:`offline_first_falls_through_to_remote`(GAP-1 核心场景 — 本地优先降级云)
+
+**emulator-5554 真机验证**:
+- MuseApp.onCreate OK(`MUSE_CLOUD_BASE_URL=https://115.191.42.13/`)
+- PluginManager wired + delegateSink attached = true
+- AuthSession bootstrapped(`user=27de37d2 demo@muse.local` 已 register)
+- MuseLocalProvider initialized
+- 走登录链 → 12 词 backup → chat → drawer → 设置 → AI 模型页 3 卡完整渲染
+- `screenshots/sprint42-{01..05}.png` 5 张
+
+**GAP-1 核心闭环完成**(5 mode 调度矩阵 + 降级链 + PRIVATE 铁律)。下一步:
+- ChatViewModel 暴露 `cloudEnabled` 开关让用户在 UI 切到 ONLINE_FIRST → 自动触发 BYO
+- `FastPathBackend` INSTRUMENTED 测试跑端到端(需本地 GGUF 模型)
+- Plugin SPI typed req/resp + dispatcher map(详见 §Sprint 36+ 后续)
+
+**Pitfall 固化**(Sprint 42 新增):
+1. **mockk `relaxed=true` mock Kotlin final class 必须 testImplementation `mockk.agent`** — 否则 mockk 编译器错误 `Cannot infer type for this parameter`
+2. **coEvery 需 `any<HybridRequest>()` 显式类型** — `coEvery { mock.suspend(any()) }` mockk lambda 类型推断失败
+3. **mockk 1.13.13 的 `coVerify` 不稳定** — 改用响应 source 断言(测试 4 / 5)替代 `coVerify { mock.complete(...) }`,更稳定且语义更清晰
+
 ### 🚀 Sprint 41 — AI 模型设置页(本地 GGUF + BYO 云模型)+ Settings 接缝修复 (2026-09-23)
 
 **背景**:owner 反馈"调整设置页不知道已经做到哪一步",本地跑起来核对后发现:
