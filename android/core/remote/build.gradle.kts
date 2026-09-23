@@ -31,14 +31,8 @@ dependencies {
     implementation(libs.hilt.android)
     ksp(libs.hilt.android.compiler)
 
-    // Sprint 41: BYO 配置 + API key Keystore 加密 + HTTP 客户端
-    implementation(libs.androidx.datastore.preferences)
+    // Sprint 42: MuseRemoteProvider 改调 MuseCloud /api/v1/chat/completions(Bearer access_token)
+    // 不再需要 DataStore / mockk / mockwebserver
     implementation(libs.okhttp)
     implementation(libs.kotlinx.serialization.json)
-
-    // Sprint 42 GAP-1: MockWebServer + mockk 验证 BYO HTTP round-trip + dispatcher 调度
-    testImplementation(libs.junit)
-    testImplementation(libs.kotlinx.coroutines.test)
-    testImplementation(libs.okhttp.mockwebserver)
-    testImplementation(libs.mockk)
 }

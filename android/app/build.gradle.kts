@@ -211,8 +211,7 @@ dependencies {
     androidTestImplementation("androidx.test:runner:1.6.1")
     androidTestImplementation(libs.kotlinx.coroutines.test)
     androidTestImplementation("com.google.dagger:hilt-android-testing:2.51.1")
-    androidTestImplementation(project(":core:local"))   // Sprint 41: ModelSettingsInstrumentedTest
-    androidTestImplementation(project(":core:remote"))  // Sprint 41: ModelSettingsInstrumentedTest
+    androidTestImplementation(project(":core:local"))   // Sprint 42: LocalModelManagerInstrumentedTest
     kspAndroidTest("com.google.dagger:hilt-android-compiler:2.51.1")
 }
 
