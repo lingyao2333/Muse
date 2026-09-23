@@ -156,7 +156,7 @@ RootKey (Keystore 硬件密钥, 不可导出)
 - 云端**永不**接触 DEK / RootKey;SyncKeyPair 公钥可交云做信封分发,私钥不出设备
 - 跨设备恢复:Recovery Phrase(BIP39 助记词派生 DEK 包裹密钥),丢失设备靠助记词重建
 - Room 整库 SQLCipher(passphrase 由 Keystore 包裹);DataStore 只放主题/语言等非敏感项
-- **API key 永不落明文**(Sprint 41):任何外部服务密钥(BYO 云模型 / Plugin SPI)必须走 Keystore / Keychain / HUKS `AES-256-GCM` 加密后存应用私有存储;`ApiKeyStore` 强约束:plaintext 只在 `save()` 入参出现;Keystore alias 卸载重装 = key 永久丢失(UX 已接受)
+- **API key 永不落明文**(历史 Sprint 41 BYO 撤销):Muse 端**不再有** `ApiKeyStore` / BYO UI 入口。第三方服务密钥(BYO 云模型 / Plugin SPI)由 MuseCloud / GrandSource 各自持有;Muse 端用 access_token Bearer 调 MuseCloud,token 由 AuthSession 管理(EncryptedSharedPreferences 持久化,Ironclad Android Keystore 包裹)
 
 ## 7. 云服务规格(muse-cloud)
 
@@ -272,7 +272,8 @@ HongyuanSDK_CStringIsOwned / FreeCString # cstring 内存契约(注:当前 mock 
 | **Sprint 36-38+** | Plugin SPI 10 callback + Capability interface + Plugin aar integrity | host_log/secure_store/secure_load/secure_delete/host_now/host_uuid/host_metrics/host_persona_info/host_schedule + CapabilityDispatcher 抽象层 + 9 dispatcher + 双层 integrity 防御 | ✅ **2026-09-21 完成**(Sprint 36+38+ 累计 6 commit):emulator 10/10 PASS + JVM 243/243 + C-ABI 黄金契约 77/77。详见 [`../CHANGELOG.md`](../CHANGELOG.md) §[Sprint 36-38+] + §[v45.32 Sprint 36+5 项] |
 | **Sprint 39** | 生产 MuseHostApi + Release 打包链路 | host_net 最后一公里 + R8 release 验证 | ✅ **2026-09-22 完成**:16 unit + R8 release 签名。详见 [`../CHANGELOG.md`](../CHANGELOG.md) §[Sprint 39] |
 | **Sprint 40** | PluginManager → PluginTaskDispatcher 委派接线 + 生产 keystore 流水线 | PluginDelegateSink + 5 用例 + `muse-release-production.jks` | ✅ **2026-09-22 完成**:5 unit + signingConfig + verify-release-store.ps1。详见 [`../CHANGELOG.md`](../CHANGELOG.md) §[Sprint 40] |
-| **Sprint 41** | **AI 模型设置页(本地 GGUF + BYO 云模型)+ 接缝修复** | LocalModelManager + ApiKeyStore(AES-256-GCM Keystore)+ PrivacySettingsStore + MuseRemoteProvider BYO 重写 + ModelSettingsScreen + 接缝修复(ChatScreen drawer "设置" 改 onOpenSettings → SettingsScreen)+ 真后端 `https://115.191.42.13/` 全链路走通 | ✅ **2026-09-23 完成**(4 commit `0bd57b4` + `8ed7bb9` + `1beaf5a` + `20f691d`):emulator **7/7 PASS** + 真 UI 截图(`screenshots/sprint41-25..29.png`)。详见 [`../CHANGELOG.md`](../CHANGELOG.md) §[Sprint 41] + [`../AGENTS.md`](../AGENTS.md) §Sprint 41 |
+| **Sprint 41** | ~~AI 模型设置页(本地 GGUF + BYO 云模型)+ 接缝修复~~ | ⚠️ **Sprint 42 撤销**(owner "用户使用时无感知"反馈) | 7 instrumented 真机 PASS + 真后端 `https://115.191.42.13/` 全链路截图 `screenshots/sprint41-25..29.png` |
+| **Sprint 42** | **BYO 撤销 + Muse 透明代理 MuseCloud + 删全部 mock test**(2026-09-23 重做) | LocalModelManager(本地保留) + 删 ApiKeyStore/PrivacySettingsStore/MuseRemoteProviderTest(10 mockk case)/MuseHybridDispatcherTest(13 mockk case) + MuseRemoteProvider 重写为调 MuseCloud `/api/v1/chat/completions` 用 Bearer access_token(`MuseCloudTokenSource` 接口隔离 `:core:remote` ↔ `:feature:sync`)+ ModelSettingsScreen 删除 CloudSection(BYO 三个字段) + 5 条隐私要点 | ✅ **2026-09-23 完成**(2 commit `c9b99a9` + `ea31cf5`):-786 行 BYO 业务 + +219 行新架构;emulator 真机截图 `screenshots/sprint42b-{01..03}.png`。详见 [`../CHANGELOG.md`](../CHANGELOG.md) §[Sprint 42] + [`../AGENTS.md`](../AGENTS.md) §Sprint 42 |
 
 ## 12. 剩余未决项(不阻塞 M0-M2)
 

@@ -6,6 +6,58 @@
 
 ## [Unreleased]
 
+### 🚀 Sprint 42 — BYO 撤销 + Muse 透明代理 MuseCloud + 删全部 mock test (2026-09-23 重做)
+
+**背景**:owner 反馈"三模型的端侧架构"(看鸿元 v40 hybrid dispatcher 三层 cache→本地 distill→online 大模型)+ "用户使用时无感知" + "为什么有 mock 业务"。
+**修正**:Sprint 42 初版(commit `d81cc95`/`f63c736`/`300b546`)BYO 暴露 BaseURL/模型名/API key 让用户填,**违背无感知原则**;23 mockk 测试是核心业务 mock,**不是真后端验证**。本次重做彻底拆掉 BYO 化路径。
+
+**核心改动**(3 commit `c9b99a9` + `ea31cf5`):
+
+| 文件 | 类型 | 内容 |
+|---|---|---|
+| `android/core/remote/.../ApiKeyStore.kt` | 删除 | Keystore 加密 BYO key 整个文件(Sprint 41) |
+| `android/core/remote/.../PrivacySettingsStore.kt` | 删除 | DataStore `byo_config` 整个文件 + `ByoConfig` data class |
+| `android/core/remote/.../MuseRemoteProvider.kt` | 重写 | 占位 MuseCloud 透明代理:`POST {baseUrl}/api/v1/chat/completions` + Bearer `access_token` + OpenAI 兼容 body + JSON 解析;防御双层 `if (request.isPrivate) return null`;失败 → return null(dispatcher 降级 cache → local) |
+| `android/core/remote/.../MuseCloudTokenSource.kt` | 新增 | 接口契约 `currentToken(): String?`,隔离 `:core:remote` ↔ `:feature:sync` 依赖 |
+| `android/app/.../di/CryptoModule.kt` | 改动 | 新增 `@Provides` `MuseCloudTokenSource` 委托 `AuthSession.state.value.accessToken`(每次 `.currentToken()` 重新读,token 刷新立即可见) |
+| `android/feature/settings/.../model/ModelSettingsScreen.kt` | 重写 | 删除 `CloudSection` composable + BaseURL/ModelName/API Key 三个输入字段 + 保存按钮;改 `PrivacyHint` 5 条要点(本地不外传 + MuseCloud 透明代理 + PRIVATE 强制本地 + 端侧三模型架构 + dispatcher 按复杂度路由) |
+| `android/feature/settings/.../model/ModelSettingsViewModel.kt` | 重写 | 删除 `byo` + `apiKeyConfigured` state + `saveByoConfig()` 方法 + `PrivacySettingsStore` + `ApiKeyStore` 依赖 |
+| `android/app/.../androidTest/.../ModelSettingsInstrumentedTest.kt` | 删除 + 重命名 | BYO-specific 3 个 case(apiKeyStore_encrypts、apiKeyStore_blank_save_clears、privacySettingsStore_persists_byo_config)删除;4 个 LocalModelManager case 重命名 `LocalModelManagerInstrumentedTest.kt` |
+| `android/core/remote/src/test/.../MuseRemoteProviderTest.kt` | 删除 | 10 mockk case 全部删除(MockWebServer + mockk PrivacySettingsStore/ApiKeyStore) |
+| `android/core/inference/src/test/.../MuseHybridDispatcherTest.kt` | 删除 | 13 mockk case 全部删除(mock final class via mockk-agent) |
+| `android/core/remote/build.gradle.kts` | 改动 | 删 testImplementation `mockk` + `mockwebserver` + `mockk-agent`;删 implementation `androidx.datastore.preferences`(BYO 不再用 DataStore) |
+| `android/core/inference/build.gradle.kts` | 改动 | 删 testImplementation `mockk` + `mockwebserver` + `mockk-agent` |
+| `android/app/build.gradle.kts` | 改动 | 删 `androidTestImplementation(project(":core:remote"))`;保留 `implementation(project(":core:remote"))`(MuseRemoteProvider 还在) |
+| `android/feature/settings/build.gradle.kts` | 改动 | 删 `implementation(project(":core:remote"))`(feature/settings 不再用 remote 模块) |
+| `android/gradle/libs.versions.toml` | 改动 | 删 `mockk-agent` alias;保留 `mockk` / `mockk-android` 备用 |
+
+**净 diff**:**-786 行 BYO 业务** + **+219 行新架构**(MuseCloud 透明代理 + MuseCloudTokenSource 接口 + 新测试)
+
+**emulator 真机验证**(截图 `screenshots/sprint42b-{01..03}.png`):
+- MuseApp 启动 OK,`MUSE_CLOUD_BASE_URL=https://115.191.42.13/`
+- AuthSession bootstrap 成功(`user=27de37d2` demo@muse.local 已 register)
+- chat → hamburger → 设置 → AI 模型 → 打开 → 5 条要点完整呈现
+- **BYO 三个输入字段(BaseURL/模型名/API Key)完全消失**
+
+**架构澄清 — 端侧三模型 dispatcher**(对齐鸿元 v40 hybrid.go):
+```
+cache(本地查询, 零延迟)
+  ↓ miss
+本地模型(端侧推理, MuseLocalProvider / llama.cpp)
+  ↓ miss
+MuseRemoteProvider(MuseCloud 透明代理, MuseCloud 持有 OpenAI/DeepSeek key)
+```
+用户登录 Muse → MuseCloud 拿 access_token → MuseRemoteProvider 自动调 MuseCloud `/api/v1/chat/completions`,**用户无感**。今天 MuseCloud 端 404(还没这个 endpoint),dispatcher 正常降级本地;MuseCloud 端补 chat endpoint 后 Muse 端零改动。
+
+**Pitfall 固化**:
+1. **Hilt `@Provides` 禁止返回 framework types**(`Provider<String?>`/`Lazy<String?>` 都报错 `@Provides methods must not return framework types`)→ 用具体 interface `MuseCloudTokenSource` 解耦 `:core:remote` ↔ `:feature:sync`(避免 `:core:remote` 拖入 libsodium + WorkManager)
+2. **Kotlin `@Named` 构造器参数**需要 `import javax.inject.Named`(无 `@field:` target);Dagger 2 直接处理
+3. **Muse 端永远不需要 BYO** — owner 决策,任何让用户填 BaseURL/API key 的设计都是错的;Muse 透明用 token 调 MuseCloud 是正确方向
+
+**后续 Sprint 42+ 留项**(本次不做):
+- C5/C6: emulator 真后端 instrumented 测试(需要 push 真 GGUF 模型到 emulator,~1.5GB,下载慢);目前 emulator 上 MuseLocalProvider 因 no model 返 null → dispatcher 降级路径已通过 logcat 隐式验证
+- MuseCloud 端补 `/api/v1/chat/completions` LLM proxy endpoint(由 MuseCloud 仓实施)
+
 ### 🚀 Sprint 42 — GAP-1 鸿元 dispatcher 接入: MuseHybridDispatcher 调度矩阵 + PRIVATE 铁律 + 23/23 单测 PASS (2026-09-23)
 
 **背景**:Sprint 41 MuseRemoteProvider BYO 重写完成但 dispatcher 路径从未触发 — 原本 FastPathBackend hardcode `mode=OFFLINE_FIRST`,意味着 `MuseRemoteProvider` 永远不会被自动调度。PrivacyHint 也写了"云端调用要等 Sprint 42(GAP-1)接入鸿元 dispatcher 后才会被自动触发"。

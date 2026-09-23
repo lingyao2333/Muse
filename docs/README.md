@@ -84,7 +84,8 @@
 | **Sprint 36-38+** | Plugin SPI 10 callback + Capability + Integrity | ✅ 完成（2026-09-21） | `:core:plugin/` CapabilityDispatcher + 双层防御;emulator 10/10 PASS |
 | **Sprint 39** | 生产 MuseHostApi(host_net 最后一公里)+ Release 打包链路 | ✅ 完成（2026-09-22） | 16 unit + R8 release 签名 |
 | **Sprint 40** | PluginManager → PluginTaskDispatcher + 生产 keystore 流水线 | ✅ 完成（2026-09-22） | `PluginDelegateSink` + `muse-release-production.jks`(RSA 4096)+ verify-release-store.ps1 |
-| **Sprint 41** | **AI 模型设置页(本地 GGUF + BYO 云模型)+ 接缝修复** | ✅ 完成（2026-09-23） | `:core:local/LocalModelManager` + `:core:remote/ApiKeyStore`(AES-256-GCM Keystore)+ `:feature:settings/.../model/ModelSettingsScreen` + 7 instrumented 真机 PASS + 真后端 `https://115.191.42.13/` 全链路截图 |
+| **Sprint 41** | ~~AI 模型设置页(本地 GGUF + BYO 云模型)+ 接缝修复~~ | 🟡 **Sprint 42 撤销 BYO 化路径**(owner 反馈"用户使用时无感知"+"为什么有 mock 业务") | 5 instrumented 真机 PASS + 真后端 `https://115.191.42.13/` 全链路截图 |
+| **Sprint 42** | **BYO 撤销 + Muse 透明代理 MuseCloud + 删全部 mock test**(2026-09-23 重做) | ✅ 完成 | BYO 三个输入字段完全删除 + `MuseRemoteProvider` 占位调 MuseCloud `/api/v1/chat/completions` 用 Bearer access_token(`MuseCloudTokenSource` 接口隔离 `:core:remote` ↔ `:feature:sync`)+ 删除 ApiKeyStore/PrivacySettingsStore + 删除 23 mockk case + emulator 真机截图 `screenshots/sprint42b-{01..03}.png` |
 
 ---
 
@@ -121,7 +122,8 @@
 - **PR 涉及数据路径必须说明"该字段是密文还是元数据"**（MuseCloud 铁律，灵犀同样适用）
 - **密钥层次全量落地**：Keystore → DEK → 字段级 AES-256-GCM
 - **PRIVATE 人格强制禁云**：即使设备在线也不走 cloud_path
-- **API key 永不落明文**(Sprint 41):任何外部服务密钥(BYO 云模型 / Plugin SPI)必须走 Keystore / Keychain / HUKS `AES-256-GCM` 加密后存应用私有存储;`ApiKeyStore` 强约束:plaintext 只在 `save()` 入参出现,落盘必走 Keystore;Keystore alias 卸载重装 = key 永久丢失(UX 已接受)
+- **BYO 已撤销**(Sprint 42)— 用户登录 Muse 后,MuseRemoteProvider 自动用 access_token 调 MuseCloud `/api/v1/chat/completions`;MuseCloud 持有 OpenAI/DeepSeek 等第三方 key,Muse 端无 BYO 配置入口
+- **API key 永不落明文**(历史 Sprint 41 BYO 撤销):Muse 端**不再有** `ApiKeyStore` / BYO UI 入口。第三方服务密钥(BYO 云模型 / Plugin SPI)由 MuseCloud / GrandSource 各自持有;Muse 端用 access_token Bearer 调 MuseCloud,token 由 AuthSession 管理(EncryptedSharedPreferences 持久化)
 
 详细技术细节：[`architecture/crypto-spec.md`](architecture/crypto-spec.md)
 

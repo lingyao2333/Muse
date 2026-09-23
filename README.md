@@ -46,19 +46,23 @@
 | **Qwen3-1.7B-Instruct** | Q4 | 端侧首选(手机/平板) | ✅ Sprint 27 Plugin SPI 锁定 |
 | **Qwen3.8-27B-EfficientThink-DFlash2** | Q4_K_M | 桌面端(深度推理) | ✅ M2-Phase-E 决策 |
 | **端侧 LoRA 自训练** | 数据不是模型 | 全部平台 | ✅ `feedback-lora-training-is-allowed-on-device`(LoRA 是数据不是模型,Promoter/Trainer/Signer 在 GrandSource,Muse 端只 consumer) |
-| **BYO 云模型** | OpenAI 兼容 /v1/chat/completions | 用户配置的第三方 API | ✅ Sprint 41 数据层 + UI(待 Sprint 42 dispatcher GAP-1 接入);API key 走 Android Keystore AES-256-GCM |
+| **MuseCloud 透明 LLM** | — | MuseCloud 持有 OpenAI/DeepSeek/Claude 等第三方 key,Muse 端用 access_token 自动调用 | ✅ Sprint 42 占位 MuseRemoteProvider(等 MuseCloud 仓补 `/api/v1/chat/completions` endpoint) |
 
 云端推理(cloud_path)需用户显式 opt-in,GranularConsent 默认全 off;PRIVATE 人格强制禁云。
 
-## AI 模型设置页(Sprint 41)
+## 端侧三模型架构(Sprint 42 / 鸿元 v40 hybrid dispatcher)
 
-`Android/Settings → AI 模型 → 打开` 提供 3 卡界面:
+`Android/Settings → AI 模型 → 打开` 显示 1 卡本地 + 5 条隐私要点:
 
 1. **本地模型** — 扫描 `filesDir/models/*.gguf`,展示文件名/大小/选中状态;支持 SAF 导入用户本地 .gguf 文件;100MB 阈值过滤;选中 / 删除 / 数据存储持久化(`LocalModelManager`)
-3. **云模型(BYO)** — 自带 BaseURL + 模型名 + API Key 三件套;协议 OpenAI 兼容 `/v1/chat/completions`,适配 OpenAI / DeepSeek / 月之暗面 / Ollama / vLLM / LM Studio 等;`ApiKeyStore` 用 Android Keystore AES-256-GCM 加密存储,**永不落明文**(`apiKeyStore_encrypts_and_decrypts_round_trip` + `apiKeyStore_blank_save_clears` 验证)
-4. **模型隐私说明** — 数据流向 + Keystore 加密 + PRIVATE 人格铁律 + Sprint 42 dispatcher 接入计划
+2. **云端 LLM** — **登录 Muse 后,Muse 透明调用 MuseCloud,MuseCloud 持有第三方 API key**(用户**不填**任何 BYO 配置)
+3. **PRIVATE 人格铁律** — 永远只走本地模型,云模型配置不影响
+4. **端侧三模型 dispatcher** — `cache(本地查询,零延迟) → 本地模型(端侧推理) → MuseCloud LLM(透明代理)`,对齐鸿元 v40 hybrid.go
+5. **用户无感** — dispatcher 按请求复杂度自动路由,用户不需要配置任何 BaseURL/API Key
 
-emulator 7/7 PASS,真后端 `https://115.191.42.13/` 全链路走通。详见 [`CHANGELOG.md` §Sprint 41](CHANGELOG.md) + [`android/README.md`](android/README.md)。
+**Sprint 42 撤销 BYO 化路径**:不再让用户填 BaseURL/模型名/API key。`MuseRemoteProvider` 在 Muse 端占位调 `https://115.191.42.13/api/v1/chat/completions`,用 access_token Bearer(从 `AuthSession` 读,`MuseCloudTokenSource` 接口隔离 `:core:remote` ↔ `:feature:sync`)。当前 MuseCloud 端 404(待 MuseCloud 仓补 chat endpoint),dispatcher 正常降级本地。
+
+详见 [`CHANGELOG.md` §Sprint 42](CHANGELOG.md) + [`android/README.md`](android/README.md)。
 
 ## 一句话
 

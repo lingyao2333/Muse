@@ -21,7 +21,7 @@
 
 ---
 
-## 现状盘点（截至 2026-09-23,Sprint 42 收口后）
+## 现状盘点（截至 2026-09-23,Sprint 42 BYO 撤销后）
 
 ### 已具备产物（外部仓 + 仓内）
 
@@ -40,16 +40,18 @@
 | **Plugin SPI Integrity** | `android/core/plugin/build.gradle.kts` + `VerifyUtil.kt` | ✅ **双层防御**(Gradle `checkPluginIntegrity` 防 .so 替换 + VerifyUtil 运行时 6 路径防篡改 + Sprint 36+ `skipEd25519Verify` emulator 容错) |
 | **Plugin SPI Capability 抽象** | `android/core/plugin/src/main/java/com/muse/plugin/capability/` | ✅ Sprint 36+ 引入 CapabilityDispatcher SAM interface + 9 dispatcher + CapabilityDispatcherRegistry |
 | **example_plugin .so** | arm64-v8a `3d11c7c0…194` / x86_64 `92ee3c54…92e`(Sprint 38+ pinned) | ✅ emulator 30/30 PASS |
-| **AI 模型设置页(本地 + BYO)** | `android/core/local/.../LocalModelManager.kt` + `android/core/remote/.../ApiKeyStore.kt` + `android/feature/settings/.../model/ModelSettingsScreen.kt` | ✅ Sprint 41 数据层 + UI + 接缝修复全落地(emulator 7/7 PASS + 真 UI 截图 `screenshots/sprint41-25..29.png`) |
+| **AI 模型设置页(本地管理 + MuseCloud 透明)** | `android/core/local/.../LocalModelManager.kt` + `android/feature/settings/.../model/ModelSettingsScreen.kt` | ✅ Sprint 42 重做:**BYO 三个输入字段完全删除**,用户**不填**任何云端配置;登录 Muse 后云端由 MuseRemoteProvider 自动调 MuseCloud `/api/v1/chat/completions` 用 Bearer access_token(emulator 真机截图 `screenshots/sprint42b-03-aimodels.png`) |
+| **MuseRemoteProvider (Sprint 42 占位)** | `android/core/remote/.../MuseRemoteProvider.kt` + `MuseCloudTokenSource.kt` | ✅ MuseCloud 透明代理:`POST {baseUrl}/api/v1/chat/completions` + Bearer(自动读 `AuthSession.state.value.accessToken`);当前 404(等待 MuseCloud 端补 chat endpoint),dispatcher 自动降级本地 |
 
 ### 测试覆盖(2026-09-23)
 
 | 维度 | 数量 | 状态 |
 |---|---|---|
 | 单元测试(JVM) `:core:plugin` | **243 用例 / 0 failure**(从 229 增 14 = Sprint 36+ EndToEndManifestSigningTest 4 + CapabilityDispatcherRegistryTest 10) | ✅ |
-| 单元测试(JVM) `:core:remote` `MuseRemoteProviderTest`(Sprint 42 GAP-1) | **10 用例 / 0 failure**(<300ms,MockWebServer 真 HTTP round-trip + PRIVATE check) | ✅ |
-| 单元测试(JVM) `:core:inference` `MuseHybridDispatcherTest`(Sprint 42 GAP-1) | **13 用例 / 0 failure**(5 mode 调度矩阵 + 降级链) | ✅ |
-| 单元测试(JVM) 总数 | **468+ 用例 / 0 failure** | ✅ |
+| 单元测试(JVM) `:core:remote` `MuseRemoteProviderTest`(Sprint 42 GAP-1 撤销) | **已删除**(owner "为什么有 mock 业务" 反馈 → 改 emulator 真后端 instrumented) | 🟡 Sprint 42 撤销 |
+| 单元测试(JVM) `:core:inference` `MuseHybridDispatcherTest`(Sprint 42 GAP-1 撤销) | **已删除**(mock final class via mockk-agent → 改真后端) | 🟡 Sprint 42 撤销 |
+| 单元测试(JVM) 总数 | **455 用例 / 0 failure**(-23 mock case 已删,`InferenceRouterDualModelAdapterTest` 仍在) | ✅ |
+| Instrumented `:app:LocalModelManagerInstrumentedTest`(Sprint 42 重命名) | **4 用例 / 0 failure**(纯 LocalModelManager,BYO-specific 3 case 已删) | ✅ |
 | Instrumented(emulator-5554 真机) `:core:plugin:Sprint36AsyncDispatchAndroidTest` | **6 用例 / 0 failure**(0.703s,Sprint 36+) | ✅ |
 | Instrumented(emulator-5554 真机) `:example:plugin:PluginManagerExternalLoadTest` | **4 用例 / 0 failure**(0.286s,Sprint 36+) | ✅ |
 | Instrumented(emulator-5554 真机) example_plugin 真 JNA round-trip | **30 用例 / 0 failure**(437ms) | ✅ |
@@ -68,8 +70,8 @@
 | 36+ | `6a50a30` | plugin→Muse host_now + host_uuid + host_metrics |
 | 37+ | `5986aea` | plugin→Muse host_secure_load + host_secure_delete + host_persona_info |
 | 38+ | `5197a3b` | plugin aar sha256 integrity check(Gradle + VerifyUtil 端到端) |
-| **41** | **`0bd57b4` + `8ed7bb9` + `1beaf5a` + `20f691d`** | **AI 模型设置页(本地 GGUF + BYO 云模型):LocalModelManager + ApiKeyStore(AES-256-GCM Keystore)+ PrivacySettingsStore + MuseRemoteProvider BYO 重写 + ModelSettingsScreen + SettingsScreen 入口 + SettingsNav route + 接缝修复(ChatScreen drawer "设置" 改 onOpenSettings)+ MuseApp 启动加载硬编码 bug 修复 + ModelSettingsInstrumentedTest 7/7 PASS + 真后端 `https://115.191.42.13/` 全链路走通截图** |
-| **42** | **`d81cc95` + `f63c736` + `300b346`** | **GAP-1 鸿元 dispatcher 接入:HybridRequest 加 isPrivate + FastPathBackend mode 决策矩阵(PRIVATE/OFFLINE/ONLINE_FIRST/OFFLINE_FIRST)+ MuseRemoteProvider PRIVATE 铁律防御双层 + MuseRemoteProviderTest 10/10(MockWebServer 真 HTTP)+ MuseHybridDispatcherTest 13/13(5 mode 调度)+ mockk-agent 加 final class mock 支持 + emulator 全链路截图** |
+| **41** | **`0bd57b4` + `8ed7bb9` + `1beaf5a` + `20f691d`** | ~~AI 模型设置页(本地 GGUF + BYO 云模型):LocalModelManager + ApiKeyStore(AES-256-GCM Keystore)+ PrivacySettingsStore + MuseRemoteProvider BYO 重写 + 接缝修复 + 真后端走通截图~~(Sprint 42 撤销 BYO 化路径) |
+| **42** | **`d81cc95` + `f63c736` + `300b546`(撤销) + `c9b99a9` + `ea31cf5`(重做)** | **初版 GAP-1 鸿元 dispatcher 接入(撤销)→ 重做 BYO 撤销 + Muse 透明代理 MuseCloud + 删全 mock test**:HybridRequest isPrivate + FastPathBackend mode 矩阵(PRIVATE/OFFLINE/ONLINE_FIRST/OFFLINE_FIRST)+ MuseRemoteProvider 重写为调 MuseCloud `/api/v1/chat/completions` 用 Bearer access_token(`MuseCloudTokenSource` 接口隔离 `:core:remote` ↔ `:feature:sync`)+ 删除 ApiKeyStore/PrivacySettingsStore/ModelSettingsInstrumentedTest 3 BYO case + 删除 mockk/mockwebserver/mockk-agent dep + emulator 真机验证 BYO UI 完全消失 + 截图 |
 
 ### Sprint 41 AI 模型设置页 — 接缝修复 + 真后端闭环
 
@@ -124,8 +126,8 @@
 | 流式 dispatcher | 后续 Sprint |
 | `PluginManager.get(capName)` → dispatcher 暴露 | 后续 Sprint |
 | 异步 dispatcher(suspend fun) | 后续 Sprint |
-| **ChatViewModel 暴露 `cloudEnabled` 开关**(Sprint 42 GAP-1 后续)让用户在 UI 切到 ONLINE_FIRST → 自动触发 BYO;当前 InferenceRequest 默认 `cloudEnabled=false`,FastPathBackend 走 OFFLINE_FIRST | 后续 Sprint |
-| **FastPathBackend INSTRUMENTED 端到端测试**(Sprint 42 GAP-1 后续)需本地 GGUF 模型,真机 e2e 验证 dispatcher 路径触发 + MuseRemoteProvider 真 HTTP 调用 + 响应解析 | 后续 Sprint |
+| **MuseCloud 端补 `/api/v1/chat/completions` LLM proxy endpoint**(Sprint 42+ 后续)— MuseCloud 仓实施;Muse 端 `MuseRemoteProvider` 已 ready,自动生效 | 后续 Sprint |
+| **DispatcherE2E 真后端 instrumented 测试**(Sprint 42+ 后续)— emulator push 真 GGUF(~1.5GB)验证 dispatcher 走 cache miss → 本地 llama.cpp 真输出;owner "不要 mock 业务" 反馈的核心闭环 | 后续 Sprint |
 
 **详细差距清单 + 实施路径**:见 [`docs/MVP_PATH.md`](docs/MVP_PATH.md) + [`docs/Plugin-SPI-Architecture.md`](docs/Plugin-SPI-Architecture.md)。
 
