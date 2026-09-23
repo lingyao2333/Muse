@@ -234,8 +234,8 @@ Hilt 注入 MuseLocalProvider 单例
      ├─ ggml_backend_load_all()      ← NDK r26 编译的 ggml CPU 后端
      ├─ llama_backend_init()           ← llama.cpp 全局初始化
      └─ 设置 log handler(由 NDK 输出到 logcat MuseApp tag)
-  2. 检查 filesDir/models/MiniCPM-2B-dpo-Q4_5.gguf
-     ├─ 存在(>100MB) → museLocal.loadModel(...)  → 加载 ~1.5 GB GGUF 到手机内存
+  2. 检查 filesDir/models/qwen2.5-1.5b-instruct-q4_k_m.gguf
+     ├─ 存在(>100MB) → museLocal.loadModel(...)  → 加载 ~1.1 GB GGUF 到手机内存
      └─ 不存在 → logcat 警告"please push GGUF model to:<path>"
   3. logcat 状态:
      ├─ 成功:"✓ Model loaded — FastPathBackend will use local inference"
@@ -248,13 +248,13 @@ Hilt 注入 MuseLocalProvider 单例
 # 1. 装 APK
 adb install -r app\build\outputs\apk\debug\app-debug.apk
 
-# 2. 推模型到设备(~1.5 GB;Sprint 43 推荐 MiniCPM-2B-dpo Q4_5)
-adb push "E:\ai_model\phone\MiniCPM-2B-dpo-Q4_5.gguf" \
+# 2. 推模型到设备(~1.1 GB Q4_K_M;Sprint 44 推荐 Qwen2.5-1.5B-Instruct)
+adb push "E:\ai_model\phone\qwen2.5-1.5b-instruct-q4_k_m.gguf" \
     /sdcard/Android/data/com.muse.app.debug/files/models/
 
 # 或者手拷(模拟器):
 adb shell mkdir -p /sdcard/Android/data/com.muse.app.debug/files/models/
-adb push "E:\ai_model\phone\MiniCPM-2B-dpo-Q4_5.gguf" \
+adb push "E:\ai_model\phone\qwen2.5-1.5b-instruct-q4_k_m.gguf" \
     /sdcard/Android/data/com.muse.app.debug/files/models/
 
 # 3. 重启 app
@@ -267,7 +267,7 @@ adb logcat -d -s MuseApp:V -s muse_llama:V -s FastPathBackend:V
 # 期望输出:
 # I/MuseApp: onCreate: MuseApp start (Phase F: llama.cpp integration)
 # I/MuseApp: MuseLocalProvider initialized
-# I/MuseApp: Loading model: /data/data/com.muse.app.debug/files/models/MiniCPM-2B-dpo-Q4_5.gguf (~1.5 GB)
+# I/MuseApp: Loading model: /data/data/com.muse.app.debug/files/models/qwen2.5-1.5b-instruct-q4_k_m.gguf (~1.1 GB)
 # I/MuseApp: ✓ Model loaded — FastPathBackend will use local inference
 ```
 

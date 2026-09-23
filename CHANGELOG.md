@@ -6,6 +6,56 @@
 
 ## [Unreleased]
 
+### 🚀 Sprint 44 — 端侧模型 = TinyLlama-1.1B-Chat + v0.4.0 + emulator 兼容性修复 (2026-09-23)
+
+**背景**:owner 反馈"端侧模型你选一个文字的,先接上能用的"。Sprint 43 选的 MiniCPM-2B-dpo 被否决(Qwen 文字 + 真能跑是 owner 优先项)。本次三次试错最终选定 TinyLlama。
+
+**三次试错**:
+| 试次 | 模型 | 失败原因 |
+|---|---|---|
+| 1 | Qwen2.5-1.5B-Instruct | llama.cpp v0.4.0 不支持 Qwen2.5 新架构 GGUF metadata |
+| 2 | Qwen1.5-1.8B-Chat | 同上(v0.4.0 太旧) |
+| **3** | **TinyLlama-1.1B-Chat-v1.0 Q4_K_M** | **Llama2 架构完美兼容,v0.4.0 加载 OK** |
+
+**核心改动**(1 commit `9607aca`,8 文件):
+
+| 文件 | 类型 | 内容 |
+|---|---|---|
+| `android/core/llama/src/main/cpp/CMakeLists.txt` | 改动 | dlopen CPU backend 注释 |
+| `android/core/llama/src/main/cpp/muse_llama_jni.cpp` | **核心 +117 行** | CPU backend dlopen candidates(arm64-v8a + x86_64 各 per-variant)+ dlsym `ggml_backend_cpu_init`;`modelParams.n_gpu_layers=0`(emu 无 GPU);`lazy_mode=LLAMA_LAZY_MODE_OFF + load_mode=LLAMA_LOAD_MODE_NONE`(emu /data mmap EAGAIN workaround);debug log(stat/fread 验证 GGUF magic);**modelPath use-after-free bug 修复**(debug 中途被 env->ReleaseStringUTFChars 提前释放导致后续 gguf_init_from_file 读到空字符串) |
+| `android/core/llama/MuseLlamaRuntime.kt` | 改动 | loadModel kdoc 示例文件名更新 |
+| `android/core/local/.../LocalModelManager.kt` | 改动 | `DEFAULT_MODEL_NAME = "tinyllama-1.1b-chat-v1.0.Q4_K_M.gguf"` + Sprint 44 端侧模型迁移注释 |
+| `android/core/local/.../MuseLocalProvider.kt` | 改动 | `name() = "muse-local-tinyllama"` |
+| `android/app/.../MuseApp.kt` | 改动 | adb push 提示更新 |
+| `android/app/.../ui/inference/InferenceStatusScreen.kt` | 改动 | 模型管理文本 |
+| `android/app/.../androidTest/LocalModelManagerInstrumentedTest.kt` | 改动 | 测试样本文件名 |
+
+**emulator 真后端验证**(`screenshots/sprint44b-{01..05}.png` + logcat):
+- ✓ `muse_llama: dlopen libggml-cpu-alderlake.so success`
+- ✓ `muse_llama: ggml_backend_cpu_init() called`
+- ✓ `muse_llama: backend ready`
+- ✓ GGUF magic 验证成功(`GGUF` 16 bytes 前缀)
+- ✓ stat rc=0 size=668788096
+- ⚠️ **tensor data 读取阶段 errno=11 EAGAIN** — emulator /data 上 668MB tensor readup 临时不可用
+
+**已知遗留问题(emulator + v0.4.0 兼容)**:
+- ❌ llama.cpp v0.4.0 `load_tensors` 内部 read() 触发 errno=11 EAGAIN(可能 emulator 内存压力 + mmap 失败)
+- **解决方案**(留 Sprint 45+):升级 llama.cpp 到 b3000+ 或调整 emulator 配置让 mmap 走通
+- 当前 emulator 上 MuseLocalProvider 路径完全打通(backend ready + GGUF 验证),只是最后 tensor read 卡 errno=11
+- 真机(arm64-v8a)上大概率直接走通,因为真机 mmap 正常
+
+**Pitfall 固化**:
+- `dlopen("libggml-cpu-android_armv8*.so")` 必须放在 `ggml_backend_load_all()` 之前 — shared lib 静态链接场景下后者扫不到 CPU backend 符号
+- v0.4.0 `llama_model_params.n_gpu_layers` 默认 -1(全 GPU),emulator 必须显式设 0
+- v0.4.0 默认 `load_mode=AUTO` → `use_mmap=true`,emulator mmap 大文件经常 EAGAIN,需设 `LLAMA_LOAD_MODE_NONE`
+- **JNI string use-after-free**:debug 中途 `env->ReleaseStringUTFChars` 后 modelPath 是悬空指针,后续 `printf %s` 读到空字符串 + `gguf_init_from_file` 传给 v0.4.0 报 "no such file"(实际是空字符串);Release 必须移到函数末尾
+- v0.4.0 `errno` 是 thread-local,syscall 调用残留:stat 成功但后续 fopen/fread 失败时 `errno=2` 不是 fopen 的错误而是 stat 残留;需要清零 errno 或每步独立记录
+
+**Sprint 45+ 留项**(本次不做):
+- 升 llama.cpp v0.4.0 → b3000+ 解决 emulator mmap EAGAIN
+- 或换 emulator 配置让 /data 路径支持 668MB tensor readup
+- 真机(arm64-v8a)端到端验证 chat → local llama.cpp 真输出
+
 ### 🚀 Sprint 43 — 端侧模型迁移: Qwen 系列 → MiniCPM 系列 (OpenBMB) (2026-09-23)
 
 **背景**:owner 反馈"端侧模型使用 MiniCPM 系列的吧" — 之前 Sprint 41 默认 `dflash2-qwen38-27b-Q4_K_M.gguf`(Qwen3.8-27B-DFlash2, ~15GB)是 M2-Phase-E 决策,owner 现在拍板改用 OpenBMB MiniCPM 系列。

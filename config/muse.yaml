@@ -28,7 +28,7 @@ inference:
   local:
     model_dir: ./models          # 权重不入 git(.gitignore)
     models:
-      quick: MiniCPM-2B-dpo-Q4_5.gguf  # 端侧首选(手机/平板,~1.5GB),OpenBMB,Sprint 43 owner 决策(从 qwen3-1.7b 切到 MiniCPM 系列)
+      quick: tinyllama-1.1b-chat-v1.0.Q4_K_M.gguf  # 端侧首选(手机/平板,~0.7GB Q4_K_M),Meta Llama2 架构简化版,Sprint 44 owner 决策("文字的 + 能用的" + llama.cpp v0.4.0 完美兼容)
       daily: MiniCPM-3-4B-Q4.gguf      # 桌面端候选(~2.5GB),后续 Sprint 接入
   cloud:                    # cloud_path 启用时才读取
     endpoint: ""
@@ -87,7 +87,7 @@ model:
   local_manager:
     scan_dir: filesDir/models          # :core:local/LocalModelManager.kt 扫描目录
     min_model_bytes: 100000000         # < 100MB 视为无效 .gguf,过滤
-    default_model: "MiniCPM-2B-dpo-Q4_5.gguf"  # Sprint 43 owner 决策(从 dflash2-qwen38-27b 切到 OpenBMB MiniCPM 系列)
+    default_model: "tinyllama-1.1b-chat-v1.0.Q4_K_M.gguf"  # Sprint 44 owner 决策(Qwen2.5/Qwen1.5 都不兼容 llama.cpp v0.4.0 → TinyLlama-1.1B Llama2 架构完美兼容,~0.7GB)
     resolve_priority:                  # 启动加载优先级
       - selected                      # DataStore 'local_model_prefs' 持久化
       - default                       # 默认名匹配
