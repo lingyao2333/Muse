@@ -1,6 +1,6 @@
 # AGENTS.md
 
-灵犀（Muse）— 个人智慧伴侣：培育专属于你的"人格"，数据 100% 本地，**三端纯原生**（Android / iOS / HarmonyOS）协同，端侧推理（Qwen3-1.7B-Instruct Q4 / 桌面 Qwen3.8-27B-DFlash2 Q4_K_M）。
+灵犀（Muse）— 个人智慧伴侣：培育专属于你的"人格"，数据 100% 本地，**三端纯原生**（Android / iOS / HarmonyOS）协同，端侧推理（**Sprint 43 切到 MiniCPM 系列(OpenBMB)**:MiniCPM-2B-dpo Q4_5 端侧首选 / 桌面 MiniCPM-3-4B Q4 候选）。
 
 > **2026-09-07 文档重整**:本文件已根据实际状态重写——所有"待填""TBD"占位替换为指向外部仓产物或下轮 PR 的位置;Open decisions 列表收窄为剩余未拍板项。
 
@@ -221,6 +221,7 @@
 > **2026-08-26 拍板记录**:云服务形态 = 独立边缘云 MuseCloud(Auth/加密同步/token/计量,零知识)、
 > 安卓端先落鸿元 JNA 绑定(GrandSource P0)、三端 UI 栈按 README 固化 —— 已固化进
 > [`SPEC.md`](SPEC.md) §0。**2026-09-07 增补**:模型选型 = Qwen3-1.7B-Instruct(端侧首选,见 MVP_PATH §Phase E)。
+> **2026-09-23 增补(Sprint 43)**:模型选型 = **MiniCPM 系列**(OpenBMB),端侧首选 = MiniCPM-2B-dpo Q4_5(~1.5GB,中英双语,Samsung/高通 SoC 优化);桌面端候选 = MiniCPM-3-4B Q4(~2.5GB)。Qwen3-1.7B / Qwen3.8-27B 系列弃用。
 > **2026-09-20 增补**:Plugin SPI 主路径确定(`MusePlugin` + 9 Capability + HostAPI),Promoter/Trainer/Signer
 > 全部在 GrandSource(`pkg/localrsi/`),Muse 端只 consumer。
 

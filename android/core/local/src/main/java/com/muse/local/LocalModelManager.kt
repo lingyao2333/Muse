@@ -13,6 +13,10 @@
 // 历史 bug 修复:原先 MuseLocalProvider.defaultModelPath() 硬编码
 //   qwen3.8-1.5b-q4_k_m.gguf,与 MuseApp 提示推送的
 //   dflash2-qwen38-27b-Q4_K_M.gguf 不一致 — 由 resolveModelPath() 统一。
+//
+// Sprint 43(2026-09-23)端侧模型迁移到 OpenBMB MiniCPM 系列:
+//   - 默认改用 MiniCPM-2B-dpo-Q4_5.gguf(~1.5GB,中英双语,Samsung/高通 SoC 优化)
+//   - 弃用 Qwen3-1.7B-Instruct / Qwen3.8-27B-DFlash2 系列(产品决策)
 
 package com.muse.local
 
@@ -66,8 +70,8 @@ class LocalModelManager @Inject constructor(
         context.localModelDataStore.data.map { prefs -> prefs[selectedKey] }
 
     companion object {
-        /** 官方默认模型(与 adb push 指引一致) */
-        const val DEFAULT_MODEL_NAME = "dflash2-qwen38-27b-Q4_K_M.gguf"
+        /** 官方默认模型(Sprint 43 切到 OpenBMB MiniCPM 系列) */
+        const val DEFAULT_MODEL_NAME = "MiniCPM-2B-dpo-Q4_5.gguf"
         private const val MIN_MODEL_BYTES = 100_000_000L // 与 MuseApp 加载阈值一致
     }
 

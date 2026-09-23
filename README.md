@@ -43,8 +43,8 @@
 
 | 模型 | 量化 | 设备 | 状态 |
 |------|------|------|------|
-| **Qwen3-1.7B-Instruct** | Q4 | 端侧首选(手机/平板) | ✅ Sprint 27 Plugin SPI 锁定 |
-| **Qwen3.8-27B-EfficientThink-DFlash2** | Q4_K_M | 桌面端(深度推理) | ✅ M2-Phase-E 决策 |
+| **MiniCPM-2B-dpo** | Q4_5 | 端侧首选(手机/平板, ~1.5GB) | ✅ Sprint 43 owner 决策(从 Qwen3-1.7B 切到 OpenBMB MiniCPM 系列);中英双语 + Samsung/高通 SoC 优化 |
+| **MiniCPM-3-4B**(候选) | Q4 | 桌面端(深度推理, ~2.5GB) | 🟡 后续 Sprint 候选;当前只挂 2B-dpo |
 | **端侧 LoRA 自训练** | 数据不是模型 | 全部平台 | ✅ `feedback-lora-training-is-allowed-on-device`(LoRA 是数据不是模型,Promoter/Trainer/Signer 在 GrandSource,Muse 端只 consumer) |
 | **MuseCloud 透明 LLM** | — | MuseCloud 持有 OpenAI/DeepSeek/Claude 等第三方 key,Muse 端用 access_token 自动调用 | ✅ Sprint 42 占位 MuseRemoteProvider(等 MuseCloud 仓补 `/api/v1/chat/completions` endpoint) |
 

@@ -41,7 +41,7 @@ class MuseLlamaRuntime {
     /**
      * 加载 GGUF 模型
      *
-     * @param modelPath 绝对路径(如 /data/data/com.muse.app/files/models/qwen3.8-1.5b-q4_k_m.gguf)
+     * @param modelPath 绝对路径(如 /data/data/com.muse.app/files/models/MiniCPM-2B-dpo-Q4_5.gguf)
      * @param nCtx 上下文长度(默认 2048;4096 占用更多 RAM)
      * @param nThreads CPU 线程数(默认 4;arm64 设备 2-4 核建议 4)
      * @return true=成功 false=失败

@@ -6,6 +6,36 @@
 
 ## [Unreleased]
 
+### 🚀 Sprint 43 — 端侧模型迁移: Qwen 系列 → MiniCPM 系列 (OpenBMB) (2026-09-23)
+
+**背景**:owner 反馈"端侧模型使用 MiniCPM 系列的吧" — 之前 Sprint 41 默认 `dflash2-qwen38-27b-Q4_K_M.gguf`(Qwen3.8-27B-DFlash2, ~15GB)是 M2-Phase-E 决策,owner 现在拍板改用 OpenBMB MiniCPM 系列。
+
+**核心改动**:
+
+| 文件 | 类型 | 内容 |
+|---|---|---|
+| `android/core/local/.../LocalModelManager.kt` | 改动 | `DEFAULT_MODEL_NAME = "MiniCPM-2B-dpo-Q4_5.gguf"`(从 `dflash2-qwen38-27b-Q4_K_M.gguf`);顶部注释加 Sprint 43 端侧模型迁移说明 |
+| `android/core/local/.../MuseLocalProvider.kt` | 改动 | `name() = "muse-local-minicpm"`(从 `muse-local-qwen3.8`);文件头注释加 MiniCPM 系列说明(OpenBMB 出品 + 中英双语 + Samsung/高通 SoC 优化) |
+| `android/core/llama/.../MuseLlamaRuntime.kt` | 改动 | `loadModel` kdoc 注释里的示例文件路径 `MiniCPM-2B-dpo-Q4_5.gguf` |
+| `android/app/.../MuseApp.kt` | 改动 | adb push 提示加 `# ~1.5GB; OpenBMB MiniCPM 系列(Sprint 43 端侧模型迁移)` |
+| `android/app/.../ui/inference/InferenceStatusScreen.kt` | 改动 | "模型管理" 文本 `MiniCPM-2B-dpo-Q4_5.gguf (~1.5 GB)`(从 `(1091 MB)`) |
+| `android/app/.../androidTest/.../LocalModelManagerInstrumentedTest.kt` | 改动 | 测试样本文件名 `dflash2-qwen38-27b-Q4_K_M.gguf` → `MiniCPM-2B-dpo-Q4_5.gguf`(3 处) |
+| `android/README.md` | 改动 | 推送指引 + 加载日志示例 → MiniCPM-2B-dpo-Q4_5(3 处) |
+| `config/muse.yaml` | 改动 | `inference.local.models.quick = MiniCPM-2B-dpo-Q4_5.gguf` + `daily = MiniCPM-3-4B-Q4.gguf`(候选);`model.local_manager.default_model = MiniCPM-2B-dpo-Q4_5.gguf` |
+| `README.md` | 改动 | "本地推理" 表 → 删 Qwen3-1.7B-Instruct + Qwen3.8-27B 两行,加 MiniCPM-2B-dpo Q4_5 + MiniCPM-3-4B Q4(候选) |
+| `AGENTS.md` | 改动 | 文件头 + Open decisions §0 + Sprint 43 增补 MiniCPM 系列决策 |
+
+**端侧模型策略**(Sprint 43 拍板):
+- **端侧首选** = `MiniCPM-2B-dpo-Q4_5.gguf`(~1.5GB),OpenBMB 出品,适配 6GB+ RAM 安卓手机
+- **桌面端候选** = `MiniCPM-3-4B-Q4.gguf`(~2.5GB),更强推理,后续 Sprint 接入
+- **弃用**:Qwen3-1.7B-Instruct(Q4 1.2GB,Sprint 27 Plugin SPI 锁定)+ Qwen3.8-27B-DFlash2(Q4_K_M ~15GB,M2-Phase-E 决策)
+
+**与 Sprint 42 关联**:`MiniCPM-2B-dpo Q4_5` 是 Muse 端侧三模型 dispatcher 的 **Tier 2**(端侧 distill, ~100ms 响应),`MuseCloud 透明 LLM` 是 Tier 3,~1.5GB 体积适合 6GB+ RAM 设备快速加载。
+
+**Pitfall**:之前默认 `qwen3.8-2.7B-Q4_K_M` 的命名误写 — 实际 Qwen3.8-2.7B 不是 DFlash2 蒸馏(DFlash2 是 Qwen3.8-27B 的蒸馏);Sprint 43 一次性切到 OpenBMB MiniCPM 系列,产品决策对齐。
+
+**后续**:harness 层(`.harness/reins/inference-expert/agent.md` + `.harness/docs/inference-routing.md` + `docs/architecture/cross-session-continuity.md` + `docs/Hongyuan-CABI-gaps.md`)还残留 Qwen3 描述,Sprint 44 范围统一修。
+
 ### 🚀 Sprint 42 — BYO 撤销 + Muse 透明代理 MuseCloud + 删全部 mock test (2026-09-23 重做)
 
 **背景**:owner 反馈"三模型的端侧架构"(看鸿元 v40 hybrid dispatcher 三层 cache→本地 distill→online 大模型)+ "用户使用时无感知" + "为什么有 mock 业务"。

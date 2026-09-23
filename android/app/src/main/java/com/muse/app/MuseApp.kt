@@ -146,7 +146,7 @@ class MuseApp : Application() {
                     Log.w(
                         TAG,
                         "⚠ No usable GGUF model in ${filesDir.absolutePath}/models/ — push one, e.g.:\n" +
-                            "  adb push dflash2-qwen38-27b-Q4_K_M.gguf ${filesDir.absolutePath}/models/\n" +
+                            "  adb push MiniCPM-2B-dpo-Q4_5.gguf ${filesDir.absolutePath}/models/  # ~1.5GB; OpenBMB MiniCPM 系列(Sprint 43 端侧模型迁移)\n" +
                             "(也可在 Settings → AI 模型 管理页导入/下载)"
                     )
                 }

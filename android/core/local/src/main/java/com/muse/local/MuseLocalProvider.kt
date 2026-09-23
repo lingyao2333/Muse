@@ -40,7 +40,7 @@ class MuseLocalProvider @Inject constructor(
     private val llama: MuseLlamaRuntime,
 ) : HongyuanHybridProvider {
 
-    override fun name(): String = "muse-local-qwen3.8"
+    override fun name(): String = "muse-local-minicpm"
 
     override fun available(): Boolean = llama.isLoaded()
 
