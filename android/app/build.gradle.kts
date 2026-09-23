@@ -175,6 +175,7 @@ dependencies {
     implementation(project(":core:inference"))
     implementation(project(":core:llama"))     // Phase F: llama.cpp native
     implementation(project(":core:local"))     // Phase F: MuseLocalProvider
+    implementation(project(":core:remote"))    // Sprint 41: ApiKeyStore / PrivacySettingsStore / MuseRemoteProvider
 
     // 特性模块(Phase D 实装)
     implementation(project(":feature:chat"))
@@ -210,6 +211,8 @@ dependencies {
     androidTestImplementation("androidx.test:runner:1.6.1")
     androidTestImplementation(libs.kotlinx.coroutines.test)
     androidTestImplementation("com.google.dagger:hilt-android-testing:2.51.1")
+    androidTestImplementation(project(":core:local"))   // Sprint 41: ModelSettingsInstrumentedTest
+    androidTestImplementation(project(":core:remote"))  // Sprint 41: ModelSettingsInstrumentedTest
     kspAndroidTest("com.google.dagger:hilt-android-compiler:2.51.1")
 }
 
