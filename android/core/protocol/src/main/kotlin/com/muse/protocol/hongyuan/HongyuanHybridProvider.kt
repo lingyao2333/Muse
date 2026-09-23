@@ -87,4 +87,15 @@ data class HybridRequest(
     /** 上下文(可选,Muse 端用于元数据透传) */
     val personaId: String? = null,
     val sessionId: String? = null,
+
+    /**
+     * 当前 persona 是否 PRIVATE(Sprint 42 接入 GAP-1)
+     *
+     * 防御双层:MuseHybridDispatcher 按 mode=Offline 短路已经过滤一次;
+     * 这里 MuseRemoteProvider 再做一次显式 check → PRIVATE 立即 return null
+     * (PrivacyHint 铁律:PRIVATE 永远只走本地模型)
+     *
+     * 上层 FastPathBackend 拼 HybridRequest 时根据 request.personaType 填入
+     */
+    val isPrivate: Boolean = false,
 )

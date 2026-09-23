@@ -57,4 +57,9 @@ dependencies {
     // 单测:InferenceRouterDualModelAdapter 包装层覆盖
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
+    // Sprint 42 GAP-1: MuseHybridDispatcher 调度矩阵测试
+    // mockk-agent 注入支持 mock final class(MuseCacheProvider 等)
+    testImplementation(libs.okhttp.mockwebserver)
+    testImplementation(libs.mockk)
+    testImplementation(libs.mockk.agent)
 }

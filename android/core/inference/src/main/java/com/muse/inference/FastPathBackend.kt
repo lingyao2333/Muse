@@ -70,11 +70,23 @@ class FastPathBackend @Inject constructor(
         val prompt = buildPrompt(request, memoryContext)
 
         // 3. 调 MuseHybridDispatcher(短期 Muse 端;长期 = 鸿元 SDK)
+        // Sprint 42 GAP-1 接入:mode 决策矩阵
+        //   - PRIVATE persona → 强制 OFFLINE(禁云)
+        //   - isOffline → 强制 OFFLINE(断网)
+        //   - cloudEnabled=true + 非 PRIVATE + 非离线 → ONLINE_FIRST(本地优先降级 BYO)
+        //   - 其它 → OFFLINE_FIRST(默认本地优先)
+        val mode = when {
+            request.personaType == PersonaType.PRIVATE -> HybridMode.OFFLINE
+            request.isOffline -> HybridMode.OFFLINE
+            request.cloudEnabled -> HybridMode.ONLINE_FIRST
+            else -> HybridMode.OFFLINE_FIRST
+        }
         val hybridRequest = HybridRequest(
             prefix = "muse:fastpath",
             prompt = prompt,
-            mode = HybridMode.OFFLINE_FIRST.value,
+            mode = mode.value,
             personaId = personaKey(request.personaType),
+            isPrivate = request.personaType == PersonaType.PRIVATE,
         )
 
         val dispatchResult: HybridResponse? = withContext(Dispatchers.IO) {

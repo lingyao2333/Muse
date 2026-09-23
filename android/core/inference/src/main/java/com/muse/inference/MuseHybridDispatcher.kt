@@ -52,6 +52,12 @@ import kotlinx.coroutines.flow.flow
  *
  * 短期:Muse 内部调度(本类)
  * 长期:等鸿元 GAP-1 上线 → 改注入到鸿元 SDK HybridDispatcher,本类变成薄壳
+ *
+ * Sprint 42 GAP-1: MuseHybridDispatcher 注入三个具体 provider(MuseCacheProvider/
+ * MuseLocalProvider/MuseRemoteProvider),dispatcher 按 HybridMode 决定 provider
+ * 顺序 + 降级链。MuseRemoteProvider 已在 Sprint 41 BYO 重写,PrivacyHint
+ * 铁律(PRIVATE 永远只走本地)由 FastPathBackend 拼 HybridRequest.isPrivate 时
+ * 强制 dispatcher 走 OFFLINE 模式短路。
  */
 @Singleton
 class MuseHybridDispatcher @Inject constructor(

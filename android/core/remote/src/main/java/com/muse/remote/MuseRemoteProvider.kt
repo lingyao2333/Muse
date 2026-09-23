@@ -12,7 +12,7 @@
 //
 // 法规约束:
 //   - PRIVATE persona 永远不走 remote(Sprint 42 鸿元 dispatcher 会按 mode=Offline 短路)
-//   - 这里再做一次防御:HybridRequest 里如带 persona 标识,PRIVATE 立即 return null
+//   - 这里再做一次防御:HybridRequest.isPrivate=true → 立即 return null
 //   - API key 走 ApiKeyStore(Keystore AES-256-GCM),不在此方法内出现明文
 
 package com.muse.remote
@@ -53,6 +53,9 @@ class MuseRemoteProvider @Inject constructor(
     }
 
     override suspend fun complete(request: HybridRequest): HybridResponse? {
+        // Sprint 42 GAP-1 防御双层:PRIVATE persona 永远不走 remote(PrivacyHint 铁律)
+        if (request.isPrivate) return null
+
         val start = System.currentTimeMillis()
         val cfg = privacyStore.config.first()
         val baseUrl = cfg.baseUrl.trim().trimEnd('/')
