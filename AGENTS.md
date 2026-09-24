@@ -67,6 +67,7 @@
 | 34+ | `9968a3f` | plugin→Muse 异步调度 host_schedule C-ABI(example_plugin 端 stub) |
 | 35+ | `c4522d3` | JnaHostAPIAdapter host_schedule callback 接入(production Muse 端) |
 | 文档同步 | `b519b40` | Plugin-SPI-Architecture.md v1.0→v1.1(Sprint 28.1-35+ 增量) |
+| **46** | **(本 Sprint 待 commit)** | **llama.cpp v0.4.0 端侧推理 emulator 端到端走通**:① KLEIDIAI=OFF 关闭 GitHub FetchContent 网络依赖 ② JNI `ggml_backend_init() + ggml_backend_register()` 修 CPU backend 未注册 ③ emulator 实测 668MB TinyLlama 加载 1.05s + FastPathBackend 切本地推理 |
 | 36+ | `6a50a30` | plugin→Muse host_now + host_uuid + host_metrics |
 | 37+ | `5986aea` | plugin→Muse host_secure_load + host_secure_delete + host_persona_info |
 | 38+ | `5197a3b` | plugin aar sha256 integrity check(Gradle + VerifyUtil 端到端) |

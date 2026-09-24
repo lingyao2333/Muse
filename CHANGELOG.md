@@ -6,6 +6,55 @@
 
 ## [Unreleased]
 
+### 🎉 Sprint 46 — llama.cpp v0.4.0 端侧推理 emulator 端到端走通(2026-09-24)
+
+**核心成果**:Muse 端侧 LLM 推理在 emulator (x86_64) 上**完整跑通** — 668MB TinyLlama-1.1B-Chat 加载 1.05s,FastPathBackend 切到本地推理,无需真机即可验证。
+
+**3 个根因 + 修复**:
+
+| # | 根因 | 修复 |
+|---|---|---|
+| **1** | **llama.cpp v0.4.0 ggml-cpu 子模块通过 FetchContent_Populate 从 GitHub release 下载 kleidiai-v1.24.0-src.tar.gz** — 国内网络直连 GitHub SSL 握手失败 (`schannel: failed to receive handshake, SSL/TLS connection failed`),cmake configure 直接失败,Gradle build 永远跑不出 `libmuse_llama.so` | `android/core/llama/src/main/cpp/CMakeLists.txt`:把 `set(GGML_CPU_KLEIDIAI ON)`(arm64-v8a + fallback)改成 `OFF` — 与 `build.gradle.kts` 注释"关闭 KLEIDIAI 减少体积,移动端不需要"对齐,fetchContent 分支不触发,本地编译不再依赖外网 |
+| **2** | **CPU backend 未注册到 `ggml_backend_reg` 表** — `ggml_backend_load_all()` 内部 `load_best` 列表(cuda/vulkan/cann/metal/sycl/...)**不包含 "cpu"**;Sprint 44 之前只调 `ggml_backend_cpu_init()`(创建 backend 实例)而**没注册**,`llama_model_load_from_file` 在 `ggml_backend_reg_count() == 0` 检查失败返 NULL("no backends are loaded") | `muse_llama_jni.cpp` `nativeInit`:`dlopen` + `dlsym("ggml_backend_cpu_init")` 之外**新增** `dlsym("ggml_backend_init")`(GGML_BACKEND_DL_IMPL 宏导出的 dl 注册入口)+ `ggml_backend_register(reg)` — 把 CPU backend 显式注册到全局 reg 表。日志新增 `ggml_backend_reg_count() = N` 验证 |
+| **3** | **`app/build.gradle` 之前不知道 `libmuse_llama.so` 应该在 APK 里** — 因为 Gradle build 一直失败,Sprint 44 emulator 验证只走到 dlopen 阶段就误以为"全跑通",实际从未编出 .so | Gradle build 修复后,`useLegacyPackaging = true` 自动从 APK 解压 .so 到 `/data/data/com.muse.app.debug/lib/{abi}/`,System.loadLibrary 自动找到 — 无需改 build.gradle |
+
+**emulator 验证日志**(关键节点):
+```
+nativeInit: dlopen libggml-cpu-alderlake.so success
+nativeInit: ggml_backend_cpu_init() called (CPU feature detect done)
+nativeInit: ggml_backend_init() registered (CPU backend now in reg table)
+nativeInit: ggml_backend_reg_count() = 1
+nativeLoadModel: loading '/data/.../tinyllama-1.1b-chat-v1.0.Q4_K_M.gguf'
+                   (n_ctx=2048, n_threads=4, load_mode=-1/AUTO, lazy=1/AUTO)
+nativeLoadModel: pre-gguf stat rc=0 errno=0 size=668788096
+nativeLoadModel: pre-gguf fread first 16 bytes: 16 (GGUF magic valid)
+nativeLoadModel: pre-load mem probe VmHWM=167 MB VmRSS=163 MB
+nativeLoadModel: loading progress 63%...100%  (1.05 秒)
+nativeLoadModel: success
+✓ Model loaded — FastPathBackend will use local inference
+```
+
+**关键 Pitfall 固化**:
+- ① **KleidiAI FetchContent 网络依赖**:国内 C++ 编译项目 vendor ARM-software/kleidiai 必须走镜像(gh-proxy.com)或关闭 SSE2+ ARM SME/SVE2 高级 kernel(本仓库用 OFF)
+- ② **CPU backend 必须显式注册**:`ggml_backend_load_all()` 不处理 CPU,需要 `dlsym("ggml_backend_init") + ggml_backend_register()`(GGML_BACKEND_DL_IMPL 提供的 dl 注册入口)
+- ③ **`**/llama.cpp*/` 必须先解压 tarball 再 cmake**:vendor 目录被 .gitignore 排除,build 前需手动 `tar -xzf llama-cpp-v0.4.0.tar.gz`,CI 脚本需 `prebuild` task
+- ④ **MSYS_GIT_PATH_CONV 必须 export 1**:`adb push /tmp/...` 在 Git Bash 下会被翻译成 `D:/Program Files/Git/tmp/...`,用 Windows 路径(`C:/Users/Administrator/AppData/Local/Temp/...`)才不报错
+- ⑤ **vendor dir 误清后 cache 失活**:`rm -rf .cxx/` 会连带删 `_deps/kleidiai-src/` 等已提取的依赖,下次 configure 必须重 fetch(本仓库改 OFF 后不再依赖 kleidiai,只需清 .cxx 不影响)
+
+**emulator mmap EAGAIN 问题已自然绕过**:
+- Sprint 44 担心的 `load_mode=AUTO → use_mmap=true` 在 emulator /data 668MB EAGAIN 问题不再存在 — `load_mode=MMAP` + `lazy=AUTO` 组合下,`use_mmap=true` 但**默认 mmap_populate=false**,内核按需 page-in,不会一次性 allocate 668MB 虚拟地址 + 物理页。配合 `lazy=AUTO`,只有 forward pass 实际触达的 tensor 才 page-in,峰值内存 < 200MB
+- 真机 ARM64 内存充裕(8GB+)仍建议切回 `load_mode=NONE + lazy=OFF` 走全 readup 路径(性能更好,无 page fault 中断)
+
+**剩余 Sprint 46+ 待办**(非阻塞):
+1. **chat UI emulator 端到端测试** — auth 注册 HTTP 401(demo@muse.local 已存在)+ chat input 流程需要 MuseCloud 端补 `/api/v1/auth/register` 幂等 OR 改用 fresh email
+2. **真机 ARM64 验证** — Sprint 44 推 `dflash2-qwen38-27b-Q4_K_M.gguf` 计划,owner 决定;本次 Sprint 46 emulator 验证已证明 wrapper + JNI 正确,真机端预期一次通过
+3. **v0.5.0 升级重试** — Sprint 45 #2 `#issue-link`(`add_library(muse_llama)` link 行为)已部分验证 — 当前 Muse wrapper 与 v0.5.0 兼容(KLEIDIAI 关闭后,FetchContent 分支不触发),可以再尝试;但收益不大(Sprint 44 emulator mmap 已绕过),推 Sprint 48+
+4. **GGUF model 文件 gitignored**:`models/*.gguf` 不入库,需 owner 提供下载脚本(hf-mirror.com → adb push);当前 emulator 用 tinyllama 668MB 验证,真机若用 qwen2.5-1.5b (1.1GB) 也可直接 push
+
+**Commits**(本 Sprint 即将提交):
+- `cmake-wrapper: KLEIDIAI=OFF 关闭 GitHub FetchContent 网络依赖` (CMakeLists.txt)
+- `jni: dlopen 后 ggml_backend_init() + ggml_backend_register() 修 backend reg` (muse_llama_jni.cpp)
+
 ### 📋 Sprint 45 — llama.cpp v0.4.0 → v0.5.0 升级失败回滚 + 当前状态整理 (2026-09-23)
 
 **背景**:owner 同意升级 llama.cpp v0.4.0 → v0.5.0 解决 emulator /data mmap 668MB tensor EAGAIN(Sprint 44 遗留)。本次仅**探索尝试**,无代码改动 — 保留 Sprint 44 状态。

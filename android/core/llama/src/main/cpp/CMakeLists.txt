@@ -24,7 +24,13 @@ if(DEFINED ANDROID_ABI)
     message(STATUS "Detected Android ABI: ${ANDROID_ABI}")
     if(ANDROID_ABI STREQUAL "arm64-v8a")
         set(GGML_SYSTEM_ARCH "ARM")
-        set(GGML_CPU_KLEIDIAI ON)
+        # Sprint 46: KLEIDIAI=OFF —— ① llama.cpp v0.4.0 ggml-cpu 子模块会通过 FetchContent_Populate
+        # 从 GitHub release 下载 kleidiai-v1.24.0-src.tar.gz,国内网络直连 GitHub SSL 握手失败
+        # (curl 35 schannel error);② 与 build.gradle.kts 注释"关闭 KLEIDIAI 减少体积"对齐
+        # ③ Muse 端侧推理不依赖 ARM SME/SVE2 微架构(需 ARMv9.2+ 才能发挥)
+        # 若未来需要 KLEIDIAI 加速,改 vendor kleidiai-src 到 src/main/cpp/kleidiai-src/
+        # 并在 wrapper 加 ${CMAKE_CURRENT_SOURCE_DIR}/kleidiai-src add_subdirectory
+        set(GGML_CPU_KLEIDIAI OFF)
         set(GGML_OPENMP ON)
     elseif(ANDROID_ABI STREQUAL "x86_64")
         set(GGML_SYSTEM_ARCH "X86")
@@ -36,7 +42,8 @@ if(DEFINED ANDROID_ABI)
 else()
     message(WARNING "ANDROID_ABI not set; defaulting to ARM64")
     set(GGML_SYSTEM_ARCH "ARM")
-    set(GGML_CPU_KLEIDIAI ON)
+    # Sprint 46: 同上,KLEIDIAI 关闭避免网络依赖
+    set(GGML_CPU_KLEIDIAI OFF)
     set(GGML_OPENMP ON)
 endif()
 

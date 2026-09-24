@@ -79,19 +79,40 @@ Java_com_muse_llama_MuseLlamaRuntime_nativeInit(
         }
     }
     if (cpu_handle != nullptr) {
+        // Sprint 46: GGML_BACKEND_DL=ON 模式下,CPU backend .so 导出的是 ggml_backend_init()
+        // (不是 ggml_backend_cpu_init())。GGML_BACKEND_DL_IMPL 宏在 dl-impl 上下文把
+        // ggml_backend_cpu_reg 包成 ggml_backend_init 供 ggml_backend_load_best() 动态加载。
+        // 但 ggml_backend_load_all() 内部 load_best 列表(cuda/vulkan/...) 不包含 "cpu",
+        // 所以必须手动调 ggml_backend_init() 让 CPU backend 注册到全局 reg 表,
+        // 否则 llama_model_load_from_file 在 "ggml_backend_reg_count() == 0" 检查失败
+        // 返 nullptr("no backends are loaded")。
+        // 同时保留 ggml_backend_cpu_init() 调用以触发 ggml_cpu_init() 的 CPU feature detect。
         using cpu_init_fn = void (*)();
         auto cpu_init = (cpu_init_fn) dlsym(cpu_handle, "ggml_backend_cpu_init");
         if (cpu_init != nullptr) {
             cpu_init();
-            LOGi("nativeInit: ggml_backend_cpu_init() called");
+            LOGi("nativeInit: ggml_backend_cpu_init() called (CPU feature detect done)");
         } else {
             LOGw("nativeInit: ggml_backend_cpu_init symbol not found");
+        }
+        auto dl_init = (ggml_backend_reg_t (*)()) dlsym(cpu_handle, "ggml_backend_init");
+        if (dl_init != nullptr) {
+            ggml_backend_reg_t reg = dl_init();
+            if (reg != nullptr) {
+                ggml_backend_register(reg);
+                LOGi("nativeInit: ggml_backend_init() registered (CPU backend now in reg table)");
+            } else {
+                LOGw("nativeInit: ggml_backend_init() returned NULL");
+            }
+        } else {
+            LOGw("nativeInit: ggml_backend_init symbol not found (static .so build?)");
         }
     } else {
         LOGw("nativeInit: no libggml-cpu-android_* variant loaded");
     }
 
     ggml_backend_load_all();
+    LOGi("nativeInit: ggml_backend_reg_count() = %zu", ggml_backend_reg_count());
     llama_backend_init();
     g_inited = true;
     LOGi("nativeInit: backend ready");
@@ -108,11 +129,10 @@ Java_com_muse_llama_MuseLlamaRuntime_nativeLoadModel(
     // 1. 加载模型
     llama_model_params modelParams = llama_model_default_params();
     modelParams.n_gpu_layers = 0;  // Sprint 44:emulator 无 GPU,强制 CPU only
-    modelParams.lazy_mode = LLAMA_LAZY_MODE_OFF;  // Sprint 44:关闭 lazy load
-    // Sprint 44 fix: v0.4.0 默认 load_mode=AUTO → use_mmap=true
-    // emulator /data 上 mmap 668MB 文件经常 EAGAIN。设 NONE 走 read-only file loader。
-    modelParams.load_mode = LLAMA_LOAD_MODE_NONE;
-    LOGi("nativeLoadModel: loading '%s' (n_ctx=%d, n_threads=%d, n_gpu_layers=%d, load_mode=%d/NONE, lazy=%d/OFF)",
+    // Sprint 46 debug: AUTO 模式让 llama.cpp 自适应(emulator 上 NONE+OFF OOM,MMAP+ON 仍 fail 探其他原因)
+    modelParams.lazy_mode = LLAMA_LAZY_MODE_AUTO;
+    modelParams.load_mode = LLAMA_LOAD_MODE_AUTO;
+    LOGi("nativeLoadModel: loading '%s' (n_ctx=%d, n_threads=%d, n_gpu_layers=%d, load_mode=%d/AUTO, lazy=%d/AUTO)",
          modelPath, nCtx, nThreads, modelParams.n_gpu_layers, modelParams.load_mode, modelParams.lazy_mode);
 
     // Sprint 44 加 progress_callback 看 llama.cpp v0.4.0 加载卡在哪
@@ -146,6 +166,22 @@ Java_com_muse_llama_MuseLlamaRuntime_nativeLoadModel(
             fclose(tf);
         } else {
             LOGe("nativeLoadModel: pre-gguf fopen failed errno=%d %s", errno, strerror(errno));
+        }
+    }
+
+    // Sprint 46: 系统内存 probe(emulator 上 ~1.5GB available 是关键约束)
+    {
+        FILE * mf = fopen("/proc/self/status", "r");
+        if (mf) {
+            char line[256];
+            long vm_hwm = 0, vm_rss = 0;
+            while (fgets(line, sizeof(line), mf)) {
+                if (sscanf(line, "VmHWM: %ld kB", &vm_hwm) == 1) continue;
+                if (sscanf(line, "VmRSS: %ld kB", &vm_rss) == 1) continue;
+            }
+            fclose(mf);
+            LOGi("nativeLoadModel: pre-load mem probe VmHWM=%ld kB (%.1f MB) VmRSS=%ld kB (%.1f MB)",
+                 vm_hwm, vm_hwm/1024.0, vm_rss, vm_rss/1024.0);
         }
     }
 
