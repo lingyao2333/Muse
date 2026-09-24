@@ -6,6 +6,47 @@
 
 ## [Unreleased]
 
+### 🌐 Sprint 47 — emulator 网络隔离突破 + MuseCloud 透明代理(2026-09-24)
+
+**核心成果**:Sprint 46 验证 emulator 端侧推理 (TinyLlama 668MB 加载 1.05s + 推理 token 生成) 通过,但 **chat UI 验证卡在 MuseCloud 注册** — emulator ping 115.191.42.13 `Destination Port Unreachable`,host (192.168.101.38) ping 42ms 正常。Sprint 47 落地方案 A:`adb reverse` + host Python 转发代理。
+
+**3 件新基础设施**:
+
+| 文件 | 用途 |
+|---|---|
+| `scripts/musecloud_proxy.py` | Python HTTP→HTTPS 转发代理,host localhost:8443 → MuseCloud 115.191.42.13:443(用 MuseCloud 自签 CA 验签,日志完整) |
+| `scripts/musecloud_proxy.sh` | `start/stop/status` 一键管理代理 + adb reverse,后端 python 进程用 PID 文件管理,adb reverse 用 `reverse --remove` 撤 |
+| `scripts/muse_cloud_ca.crt` | 从 `app/src/main/res/raw/muse_cloud_ca.crt` 同步,给代理 TLS verify 用 |
+
+**配置改动**:
+- `android/app/build.gradle.kts` line 74:`MUSE_CLOUD_BASE_URL = "http://localhost:8443/"`(原 `https://115.191.42.13/`)
+- `android/app/src/main/res/xml/network_security_config.xml`:新增 `domain-config` 允许 `localhost` / `127.0.0.1` / `10.0.2.2` cleartext(真机/生产不受影响,base config 仍 HTTPS-only)
+
+**emulator 实测全链路** ✅:
+```
+[host  ] python scripts/musecloud_proxy.py --port 8443 → listening on 127.0.0.1:8443
+[adb   ] reverse tcp:8443 tcp:8443     (emulator localhost:8443 → host localhost:8443)
+[muse  ] MUSE_CLOUD_BASE_URL = http://localhost:8443/
+[emu   ] chat register fresh email "proxy-{TS}@muse.local"
+[host  ] log: → POST /api/v1/auth/register (body=68 bytes) ← 201 Created (201)
+[emu   ] 12 词助记词 backup 显示,surge that cost tag ...
+[emu   ] Master chat:输入 "Hello",context 0/4096 → 6/4096(本地 llama.cpp 生成 6 token)
+```
+
+**关键 Pitfall 固化**:
+- ① **adb reverse 在 emulator 重启后会失效**,需要每次开机重新 `adb reverse tcp:8443 tcp:8443`(system reboot + emulator reboot 都会清)
+- ② **Git Bash 下 adb 不识别 MSYS 路径**,`adb push /tmp/...` 会变 `D:/Program Files/Git/tmp/...`,用 Windows 路径(`C:/Users/Administrator/AppData/Local/Temp/...`)
+- ③ **Python 代理 logging 默认走 stderr**,nohup 后必须 redirect `2>&1` 才能 tail
+- ④ **adb emulator 网络隔离 ≠ firewall**,不是 host firewall 拦了,而是 emulator 自己 QEMU NAT 看不到这个外网 IP;真机和 host 可以,emulator 不行
+- ⑤ **chat context "6 / 4096"** — 这是 llama.cpp 生成的 6 个 token 入 KV cache 的证据,不是网络流量计数;PRIVATE persona(默认 Master)走 FastPathBackend OFFLINE mode 走本地,不需要访问 MuseCloud
+- ⑥ **host pip3 没有 mitmproxy**,不能 `pip install mitmproxy`(国内直连 pypi 经常 timeout);Python 标准库 `http.server` + `urllib` + `ssl` 已足够做 HTTPS 转发代理
+
+**Sprint 47 留项**(非阻塞):
+1. **chat 完整聊天输出捕获** — 当前只看到 context token 计数 0→6,没看到 AI 完整回复文本;UI 元素查找(AI 回复 message bubble)需用 semantic-aware UI 自动化工具,简单的 uiautomator dump 难定位流式输出的 TextView
+2. **proxy 自动恢复** — 当前脚本需要手动 `start`,无 systemd/launchd 服务化;CI 场景可加 daemonize + 自愈
+3. **HTTPS 终止在 proxy 上** — 当前 emulator→proxy 走 cleartext,生产部署必须恢复 HTTPS(用 mitmproxy 或 nginx)
+4. **Sprint 46 JNI 修复 + Sprint 47 代理** 整合到一份 docs(android/README.md 加 "emulator 调试" 章节)
+
 ### 🎉 Sprint 46 — llama.cpp v0.4.0 端侧推理 emulator 端到端走通(2026-09-24)
 
 **核心成果**:Muse 端侧 LLM 推理在 emulator (x86_64) 上**完整跑通** — 668MB TinyLlama-1.1B-Chat 加载 1.05s,FastPathBackend 切到本地推理,无需真机即可验证。

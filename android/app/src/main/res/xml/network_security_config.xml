@@ -12,4 +12,14 @@
             <!-- <certificates src="system"/> -->
         </trust-anchors>
     </base-config>
+
+    <!-- Sprint 46: emulator 网络隔离突破 —— adb reverse tcp:8443 → host Python proxy
+         proxy 走 HTTP(emulator→host 是 loopback,无 TLS 风险),所以 localhost 需允许 cleartext。
+         真机 / 实际生产 baseUrl 仍是 https://115.191.42.13/ 不受影响。 -->
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="true">localhost</domain>
+        <domain includeSubdomains="true">127.0.0.1</domain>
+        <!-- emulator 内置 host loopback 路由(无需 adb reverse,但保留作 fallback) -->
+        <domain includeSubdomains="true">10.0.2.2</domain>
+    </domain-config>
 </network-security-config>

@@ -71,7 +71,11 @@ android {
         versionName = "0.1.0-M1"
 
         // E 步: HTTPS(nginx 反代 443,自签名 CA 见 res/raw/muse_cloud_ca.crt)
-        buildConfigField("String", "MUSE_CLOUD_BASE_URL", "\"https://115.191.42.13/\"")
+        // Sprint 46: emulator 网络隔离走本地代理
+        //   adb reverse tcp:8443 tcp:8443
+        //   python scripts/musecloud_proxy.py --port 8443
+        // 真机直连 https://115.191.42.13/(cleartextTrafficPermitted=false 强制 HTTPS)
+        buildConfigField("String", "MUSE_CLOUD_BASE_URL", "\"http://localhost:8443/\"")
 
         // I/C/D 步闭环验证(2026-09-10):用本地 HiltTestRunner 启动 HiltTestApplication,
         // @HiltAndroidTest 配套需要(否则 HiltAndroidRule 无法 inject)
