@@ -6,7 +6,50 @@
 
 ## [Unreleased]
 
-### 🚀 Sprint 44 — 端侧模型 = TinyLlama-1.1B-Chat + v0.4.0 + emulator 兼容性修复 (2026-09-23)
+### 📋 Sprint 45 — llama.cpp v0.4.0 → v0.5.0 升级失败回滚 + 当前状态整理 (2026-09-23)
+
+**背景**:owner 同意升级 llama.cpp v0.4.0 → v0.5.0 解决 emulator /data mmap 668MB tensor EAGAIN(Sprint 44 遗留)。本次仅**探索尝试**,无代码改动 — 保留 Sprint 44 状态。
+
+**尝试过程 + 4 个问题**:
+
+| # | 问题 | 状态 |
+|---|---|---|
+| 1 | v0.5.0 源码 CMakeLists.txt **覆盖 Muse 自己的 CMakeLists.txt** | 解:`git checkout` 恢复 |
+| 2 | `libmuse_llama.so` 编译成 `.o` 但没 link 出 `.so`(`bin/` 目录只有 ggml/llama-*.so,没有 muse_llama) | **未解决** — 需要深入 cmake add_library(muse_llama SHARED) + v0.5.0 默认 BUILD_SHARED_LIBS 行为变化调试 |
+| 3 | `app/build.gradle` `useLegacyPackaging=true` 时 libmuse_llama.so 不装进 APK | 解:不必要(继续排查到 #2 解决即可) |
+| 4 | emulator `/data` mmap 668MB 文件仍然 errno=11 EAGAIN | **未尝试 v0.5.0**(连 emulator 验证都没走到) |
+
+**v0.5.0 vs v0.4.0 关键差异**(已发现):
+- v0.5.0 `add_library(ggml ALIAS ggml::ggml)`(新),v0.4.0 是 `add_library(llama ALIAS llama::llama)`(旧)
+- v0.5.0 默认 `BUILD_SHARED_LIBS=ON`,需要确认 cmake `add_library(muse_llama SHARED)` 在新 build 系统下 link 行为
+- v0.5.0 默认 `LLAMA_BUILD_COMMON=OFF`(依赖 build type),可能影响 `llama-common` 库的 visibility
+
+**当前状态**(`git status` 干净,与 d078501 一致):
+- HEAD = `d078501 docs: Sprint 44 TinyLlama + v0.4.0 兼容性修复 7 件套同步`
+- 工作目录无未提交改动(本次仅整理文档)
+- **Muse llama.cpp 仍是 v0.4.0** — 路径保留 `src/main/cpp/llama.cpp-0.4.0/`
+- 端侧模型仍是 `tinyllama-1.1b-chat-v1.0.Q4_K_M.gguf`(已 push 到 emulator)
+- CPU backend dlopen + GGUF magic 验证 + JNI use-after-free 修复都已就绪(Sprint 44 完成)
+
+**Sprint 44 真实状态**(emulator):
+- ✅ `muse_llama: dlopen libggml-cpu-alderlake.so success`
+- ✅ `ggml_backend_cpu_init() called`
+- ✅ `backend ready`
+- ✅ GGUF magic 验证成功(`GGUF` 16 bytes)
+- ✅ `stat` rc=0 size=668788096
+- ⚠️ tensor data 读取阶段 errno=11 EAGAIN(emulator /data mmap 限制 — 真机大概率走通)
+
+**Sprint 46+ 留项**(建议重试 v0.5.0):
+1. **首选路径** — 真机(arm64-v8a)端到端验证 Sprint 44 现状,v0.4.0 + 真机 mmap 正常大概率直接走通 chat → llama.cpp 真输出,验证 owner 反馈"先接上能用的"
+2. **次选路径** — 重试 Sprint 45 v0.5.0 升级,深入查 `add_library(muse_llama SHARED)` 在 v0.5.0 build 系统下的 link 行为(可能需要 `set_target_properties(muse_llama PROPERTIES BUILD_SHARED_LIBS ON)` 强制,或显式 `target_link_libraries(muse_llama PRIVATE llama llama-common ggml ggml-base ggml-cpu)` 解决依赖传递)
+3. **可选路径** — 升级到 llama.cpp b3000+ 或更新 Gradle NDK 配置让 emulator /data 支持 668MB tensor readup
+
+**Pitfall 固化**(Sprint 45 探索):
+- v0.5.0 默认 cmake 路径与 v0.4.0 显著不同(`add_library(ggml)` 替代 `add_library(llama)`),链接 target 名要核对
+- 升级 llama.cpp 前应先验证 `add_subdirectory` + `add_library(muse_llama)` 能产出 `.so`(在 sandbox 容器跑 cmake build,确认 link step 完整)
+- 大文件 mv 容易覆盖(已 `git checkout` 恢复)
+
+
 
 **背景**:owner 反馈"端侧模型你选一个文字的,先接上能用的"。Sprint 43 选的 MiniCPM-2B-dpo 被否决(Qwen 文字 + 真能跑是 owner 优先项)。本次三次试错最终选定 TinyLlama。
 

@@ -72,6 +72,10 @@
 | 38+ | `5197a3b` | plugin aar sha256 integrity check(Gradle + VerifyUtil 端到端) |
 | **41** | **`0bd57b4` + `8ed7bb9` + `1beaf5a` + `20f691d`** | ~~AI 模型设置页(本地 GGUF + BYO 云模型):LocalModelManager + ApiKeyStore(AES-256-GCM Keystore)+ PrivacySettingsStore + MuseRemoteProvider BYO 重写 + 接缝修复 + 真后端走通截图~~(Sprint 42 撤销 BYO 化路径) |
 | **42** | **`d81cc95` + `f63c736` + `300b546`(撤销) + `c9b99a9` + `ea31cf5`(重做)** | **初版 GAP-1 鸿元 dispatcher 接入(撤销)→ 重做 BYO 撤销 + Muse 透明代理 MuseCloud + 删全 mock test**:HybridRequest isPrivate + FastPathBackend mode 矩阵(PRIVATE/OFFLINE/ONLINE_FIRST/OFFLINE_FIRST)+ MuseRemoteProvider 重写为调 MuseCloud `/api/v1/chat/completions` 用 Bearer access_token(`MuseCloudTokenSource` 接口隔离 `:core:remote` ↔ `:feature:sync`)+ 删除 ApiKeyStore/PrivacySettingsStore/ModelSettingsInstrumentedTest 3 BYO case + 删除 mockk/mockwebserver/mockk-agent dep + emulator 真机验证 BYO UI 完全消失 + 截图 |
+| **43** | **`62a8264`** | **端侧模型迁移: Qwen 系列 → MiniCPM 系列 (OpenBMB)**:owner 反馈"端侧模型使用 MiniCPM 系列的吧",改用 `MiniCPM-2B-dpo Q4_5`(~1.5GB);emulator 验证失败(架构 GGUF 不兼容) |
+| **44** | **`9607aca` + `d078501`** | **端侧模型 = TinyLlama-1.1B-Chat Q4_K_M**(Meta Llama2 架构,~0.7GB,HF 社区 GGUF,llama.cpp v0.4.0 兼容);三次试错 Qwen2.5 → Qwen1.5 → TinyLlama Llama2 架构;+ v0.4.0 + emulator 兼容性修复(dlopen libggml-cpu-*.so + ggml_backend_cpu_init 显式注册 + n_gpu_layers=0 + lazy_mode=OFF + load_mode=NONE + modelPath use-after-free bug 修复);emulator 真后端验证:dlopen success → backend ready → GGUF magic 验证成功 → stat rc=0 size=668788096;⚠️ tensor data 读取阶段 errno=11 EAGAIN(emulator /data mmap 668MB 限制,真机大概率走通) |
+| **45** | **(本次仅文档整理,无代码)** | **llama.cpp v0.4.0 → v0.5.0 升级失败回滚**:owner 同意升 v0.5.0 解决 emulator mmap EAGAIN;尝试失败 4 问题(1) v0.5.0 CMakeLists.txt 覆盖 Muse 自己的 `add_library(muse_llama)`(已 git checkout 恢复)(2) `libmuse_llama.so` 编译成 `.o` 但没 link 出 `.so`(CMakeFiles/muse_llama.dir/ 只有 `.o` 缺 link step)(3) `useLegacyPackaging=true` 时 libmuse_llama 不装进 APK(4) emulator `/data` mmap 668MB 文件仍 errno=11 EAGAIN(连 emulator 验证都没走到);**保留 Sprint 44 状态**,工作目录与 d078501 一致;后续 Sprint 46+ 重试 v0.5.0(深入查 `add_library(muse_llama SHARED)` link 行为)或换路径 A 真机端到端验证 Sprint 44 现状 |
+| **45** | **(本次仅文档整理,无代码)** | **llama.cpp v0.4.0 → v0.5.0 升级失败回滚**:owner 同意升 v0.5.0 解决 emulator mmap EAGAIN;尝试失败 4 问题(1) v0.5.0 CMakeLists.txt 覆盖 Muse 自己的 `add_library(muse_llama)`(已 git checkout 恢复)(2) `libmuse_llama.so` 编译成 `.o` 但没 link 出 `.so`(CMakeFiles/muse_llama.dir/ 只有 `.o` 缺 link step)(3) `useLegacyPackaging=true` 时 libmuse_llama 不装进 APK(4) emulator `/data` mmap 668MB 文件仍 errno=11 EAGAIN(连 emulator 验证都没走到);**保留 Sprint 44 状态**,工作目录与 d078501 一致;后续 Sprint 46+ 重试 v0.5.0(深入查 `add_library(muse_llama SHARED)` link 行为)或换路径 A 真机端到端验证 Sprint 44 现状 |
 
 ### Sprint 41 AI 模型设置页 — 接缝修复 + 真后端闭环
 
@@ -128,6 +132,8 @@
 | 异步 dispatcher(suspend fun) | 后续 Sprint |
 | **MuseCloud 端补 `/api/v1/chat/completions` LLM proxy endpoint**(Sprint 42+ 后续)— MuseCloud 仓实施;Muse 端 `MuseRemoteProvider` 已 ready,自动生效 | 后续 Sprint |
 | **DispatcherE2E 真后端 instrumented 测试**(Sprint 42+ 后续)— emulator push 真 GGUF(~1.5GB)验证 dispatcher 走 cache miss → 本地 llama.cpp 真输出;owner "不要 mock 业务" 反馈的核心闭环 | 后续 Sprint |
+| **llama.cpp v0.4.0 → v0.5.0 升级(Sprint 46+ 重试)**— Sprint 45 尝试解决 emulator mmap 668MB tensor EAGAIN 失败;4 问题(v0.5.0 CMakeLists 覆盖 / libmuse_llama.so 未 link / useLegacyPackaging / emulator mmap);**优先路径 A** = 真机(arm64-v8a)端到端验证 Sprint 44 现状 v0.4.0 + 真机 mmap 正常大概率走通 chat → llama.cpp 真输出;次选路径 B = 深入查 v0.5.0 `add_library(muse_llama SHARED)` link 行为,可能需要 `set_target_properties(muse_llama PROPERTIES BUILD_SHARED_LIBS ON)` 或显式 `target_link_libraries(muse_llama PRIVATE llama llama-common ggml ggml-base ggml-cpu)` | Sprint 46+ |
+| **emulator 配置调整让 /data 支持 668MB tensor readup**(Sprint 46+ 可选)— 增大 emulator heap / 改 host OS / 关 SELinux mmap 限制 | 可选 |
 
 **详细差距清单 + 实施路径**:见 [`docs/MVP_PATH.md`](docs/MVP_PATH.md) + [`docs/Plugin-SPI-Architecture.md`](docs/Plugin-SPI-Architecture.md)。
 
