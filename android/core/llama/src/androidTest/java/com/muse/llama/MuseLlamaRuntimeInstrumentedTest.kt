@@ -37,26 +37,41 @@ class MuseLlamaRuntimeInstrumentedTest {
 
     @Before
     fun setUp() {
-        // emulator 上 push 的模型路径(MuseLocalProvider.loadModel 写入此位置)
-        val modelsDir = File("/data/data/com.muse.app.debug/files/models/")
-        if (!modelsDir.exists() || modelsDir.listFiles()?.isEmpty() == true) {
+        // 模型来源(按优先级):
+        //   1. /data/local/tmp/*.gguf —— 标准测试 fixture 位置:adb push 一次即可,
+        //      不随 app 卸载删除、无 scoped storage 权限问题、不走 FUSE 媒体栈
+        //   2. 测试 app 外部专属目录(/sdcard/Android/data/com.muse.llama.test/files/)
+        //      ⚠ 缺点:Gradle connectedAndroidTest 结束时卸载测试包会连坐删除该目录
+        // Sprint 48 踩坑记录:测试 APK 是独立包(com.muse.llama.test),读不到
+        // com.muse.app.debug 私有目录;File("/sdcard/") listFiles() 在 Android 14 返回 null
+        //   1. /data/local/tmp/<具体文件名>.gguf —— 标准测试 fixture:adb push 一次即可,
+        //      不随 app 卸载删除、无权限问题。注意:该目录权限 rwxrwx--x,app **不可列目录**
+        //      (listFiles() 返 null)但可按完整路径直接打开,所以要写死文件名
+        val instr = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
+        val gguf = listOf(
+            "tinyllama-1.1b-chat-v1.0.Q4_K_M.gguf",
+            "qwen2.5-1.5b-instruct-q4_k_m.gguf",
+        ).map { File("/data/local/tmp/$it") }.firstOrNull { it.isFile }
+            ?: instr.context.getExternalFilesDir(null)?.listFiles()?.firstOrNull { it.name.endsWith(".gguf") }
+        if (gguf == null) {
             throw IllegalStateException(
-                "Test precondition failed: no model at $modelsDir. " +
-                "Push a GGUF file before running:\n" +
-                "  adb push tinyllama-1.1b-chat-v1.0.Q4_K_M.gguf /sdcard/\n" +
-                "  adb shell run-as com.muse.app.debug cp /sdcard/tinyllama-1.1b-chat-v1.0.Q4_K_M.gguf /data/data/com.muse.app.debug/files/models/"
+                "Test precondition failed: no .gguf in /data/local/tmp/ or external files dir. Push one:\n" +
+                "  adb push tinyllama-1.1b-chat-v1.0.Q4_K_M.gguf /data/local/tmp/"
             )
         }
-        val gguf = modelsDir.listFiles()!!.first { it.name.endsWith(".gguf") }
         modelPath = gguf.absolutePath
         println("[TEST] using model: $modelPath (${gguf.length() / 1024 / 1024} MB)")
 
         runtime = MuseLlamaRuntime()
+        // 生产路径由 MuseApp 先 init() 再 loadModel;nativeInit 注册 CPU backend,
+        // 不先 init 则 llama_model_load_from_file 因 reg 表为空返回 NULL
+        kotlinx.coroutines.runBlocking { runtime.init() }
     }
 
     @After
     fun tearDown() = runBlocking {
-        if (runtime.isLoaded()) {
+        // setUp 失败时 runtime 未初始化;tearDown 再抛异常会掩盖 setUp 的真实错误
+        if (::runtime.isInitialized && runtime.isLoaded()) {
             runtime.unload()
         }
     }
@@ -64,9 +79,9 @@ class MuseLlamaRuntimeInstrumentedTest {
     @Test
     fun test1_init_and_loadModel_succeeds() = runBlocking {
         // 1. 加载模型(内部调 nativeInit + nativeLoadModel)
-        val rc = runtime.loadModel(modelPath, nCtx = 2048, nThreads = 4)
-        println("[TEST] loadModel returned $rc")
-        assertTrue("loadModel should succeed (rc=$rc)", rc == 0)
+        val ok = runtime.loadModel(modelPath, nCtx = 2048, nThreads = 4)
+        println("[TEST] loadModel returned $ok")
+        assertTrue("loadModel should succeed (ok=$ok)", ok)
         assertTrue("runtime should be loaded after successful load", runtime.isLoaded())
     }
 

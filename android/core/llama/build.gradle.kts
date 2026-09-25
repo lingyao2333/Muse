@@ -74,6 +74,12 @@ android {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
         }
+        // Sprint 48:.so 解压到 /data/app/.../lib/(否则 nativeInit 的 dladdr 自推导
+        // 路径是 base.apk!/lib/x86_64,ggml load_best 无法枚举 APK 内部 → reg_count=0,
+        // 模型加载必失败)。主 app 已开,androidTest APK 也必须继承
+        jniLibs {
+            useLegacyPackaging = true
+        }
     }
 }
 
@@ -92,4 +98,8 @@ dependencies {
     // 测试
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
+
+    // 仪器测试(Sprint 48:Sprint 46 写的 MuseLlamaRuntimeInstrumentedTest 从未编译过——缺 androidTest 依赖)
+    androidTestImplementation(libs.androidx.junit)          // androidx.test.ext:junit:AndroidJUnit4 + junit 4.13 传递
+    androidTestImplementation("androidx.test:runner:1.6.2") // AndroidJUnitRunner
 }

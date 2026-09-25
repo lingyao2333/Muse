@@ -6,6 +6,48 @@
 
 ## [Unreleased]
 
+### 🚑 Sprint 48 — chat 端到端真跑通:4 个 native 崩溃修复 + CPU variant 评分机制(2026-09-25)
+
+**核心结论**:Sprint 47 的 "emulator 真后端 UI 端到端闭环" 被实测**推翻** —— chat UI 从未真正生成过 token。Sprint 47 记录的 "context 0/4096 → 6/4096(生成 6 token)" 实为 `ChatScreen.kt:448` 的**输入字符计数器**(`${input.length} / 4096`),"Hello" = 6 个字符。真实情况:点发送后 `nativeComplete` 直接 SIGSEGV 崩溃。
+
+**4 个根因 + 修复**(全部在 `muse_llama_jni.cpp`):
+
+| # | 症状 | 根因 | 修复 |
+|---|---|---|---|
+| **1** | **SIGSEGV** (SEGV_MAPERR, fault addr 0xfb),一发送消息就崩 | `nativeComplete` 对 `llama_batch_get_one()` 返回的 batch 写 `prefill.logits[nTokens-1] = true`,而 v0.4.0 该 batch 的 `logits` 字段是 **nullptr**(`llama-batch.cpp:941`)→ null + 251(252 个 prompt token)= 0xfb | 删除两处 logits 写入(prefill + 单 token);`llama_decode` 对 `logits==nullptr` **自动只给最后一个 token 标记 logits**(`llama-batch.cpp:120-128`),正是 `llama_sampler_sample(-1)` 所需 |
+| **2** | **SIGILL** (ILL_ILLOPN) in `ggml_gemv_q4_K_8x8_q8_K`(libggml-cpu-alderlake.so),越过 #1 后 decode 首次真正跑到 Q4_K GEMV kernel 即崩 | `nativeInit` 硬编码 dlopen `libggml-cpu-alderlake.so`——alderlake variant 编译了 VEX 编码 AVX-VNNI(vpdpbusd),而 emulator host CPU 是 **AMD Zen4**(Ryzen 7 8845HS),只有 EVEX 编码 AVX512-VNNI → #UD。根因是 Sprint 46 注释错误:"load_all 不含 cpu"——实际 v0.4.0 `ggml_backend_load_all_from_path` **包含** `load_best("cpu")`(`ggml-backend-reg.cpp:599`),当时真问题是 ggml 默认 search path(exe 目录/cwd)不含 Android 的 nativeLibraryDir | nativeInit 重写:用 `dladdr` 从自身 .so 路径推导 lib 目录,调 `ggml_backend_load_all_from_path(libDir)`——枚举 `libggml-cpu-*.so` 逐个调其导出的 `ggml_backend_score()` 按运行时 CPU 特征评分,选最高分。实测本机自动选中 `libggml-cpu-zen4.so`;真机 ARM64 走同样的评分机制选 armv8/9 variant |
+| **3** | 多轮第二条消息起 `tokenization failed (nTokens=-800)` → 永远空回复 | tokenize 缓冲区按 `maxTokensToGen`(512)分配;FastPathBackend 记忆回写使 prompt 逐轮变长(实测第 2 条 839 token、第 3 条 1380 token),超出缓冲区时 `llama_tokenize` 返回负数(需要的 token 数) | 扩容重试:`nTokens < 0` 时 resize 到 `-nTokens` 重新 tokenize |
+| **4** | **SIGABRT** in `llama_context::decode`(`ggml_abort`),839 token prompt | v0.4.0 对 `n_tokens > n_batch` **直接 GGML_ABORT 而非返回错误**;ctxParams.n_batch=512,一次喂 839 token 即崩 | prefill 分块喂入(每块 ≤ `kNBatch`);无 pos 数组时 decode 按 memory 当前位置顺序自增(`llama-batch.cpp:58-68`),分块间自然衔接;生成预算同时受 `n_ctx` 余量约束;prompt 超预算保尾截断 + 首 token 恢复 BOS |
+
+**5. 附带修复:仪器测试从未能编译,现 3/3 PASS**:`MuseLlamaRuntimeInstrumentedTest`(Sprint 46 写)当时**从未编译过更从未跑过**:① `:core:llama` 缺 `androidTestImplementation` 依赖(补 `libs.androidx.junit` + `androidx.test:runner:1.6.2`);② 测试代码 `loadModel` 返回 Boolean 却按 Int 比较 `rc == 0`;③ setUp 缺 `runtime.init()`(不 init 则 backend reg 表为空,loadModel 必失败);④ 模型来源不可用(测试 APK 独立包读不到 com.muse.app.debug 私有目录;`File("/sdcard/")` 列目录在 scoped storage 下返 null;`/sdcard/Android/data/<pkg>/` 会被 Gradle 卸载连坐删除)→ 改 `/data/local/tmp/` 按文件名直连;⑤ `:core:llama` packaging 补 `jniLibs.useLegacyPackaging = true`(否则测试 APK 的 .so 不解压,dladdr 自推导路径是 `base.apk!/lib/x86_64`,ggml load_best 无法枚举 → reg_count=0)。最终 **3/3 PASS**(加载 0.92s / 单次推理 2.74s / 连续 3 次推理 4.73s 无崩溃)。
+
+**emulator 实测全链路** ✅(adb reverse + Python proxy + zen4 variant):
+
+```
+[emu] 注册 fresh email → 201(proxy 转发)→ 12 词助记词 → chat
+[emu] 消息 1:prompt_len=1250 → 839 token(分块 512+327 prefill)→ generated 600 chars(23s,~35 tok/s prefill + 8 tok/s gen)
+[emu] 消息 2:prompt_len=1941 → 1380 token(分块 512+512+356)→ generated 647 chars
+[emu] 回复气泡渲染 + "AI 生成 · FAST_PATH" 水印(法规 R5)✓
+[proc] /proc/<pid>/maps:libggml-cpu-zen4.so(评分机制自动选中,AMD Zen4 host)
+```
+
+**发现的非阻塞问题**(留 Sprint 49+):
+1. **回复质量乱码**:TinyLlama-1.1B(英文模型)+ 中文 system prompt + FastPathBackend 拼的是裸文本 prompt(未套 Llama2 chat template `[INST]...[/INST]`)→ 输出数字乱串。链路通,质量待:`LocalModelManager` 换中文 instruct 模型(如 Qwen2.5-1.5B / MiniCPM)+ `MuseLocalProvider.complete` 套 chat template
+2. **模型徽标陈旧**:chat 底部 chip 显示 "Qwen3.8-27B · 本地",实际加载 TinyLlama-1.1B(Sprint 43/44 决策残留硬编码);计数器 "/4096" 与实际 n_ctx=2048 不一致
+3. **登录/会话不持久**:app 重启后 onboarding/登录态丢失(每次重启都要重新登录 + 重新走助记词流程);**且每次登录都重新生成一套全新 12 词助记词**(与注册时的不同)——助记词应绑定账号一次性生成
+4. **MuseCloud chat endpoint 仍 404**:`POST /api/v1/chat/completions` host 直连实测 404(register 201 正常)→ 云端 Tier 3 推理无法端到端,dispatcher 永远降级本地;ChatViewModel `cloudEnabled=false` 硬编码,chat 路径当前不会触发 ONLINE_FIRST
+5. **代理留项**(Sprint 47 遗留):adb reverse 重启失效需重设、emulator→proxy cleartext、proxy 无自愈
+
+**Pitfall 固化**:
+- ① **`llama_batch_get_one` 的 batch.logits 是 nullptr,绝不能写入**;要标 logits 用 `llama_batch_init` + 手填,或依赖 decode 的"最后 token 自动标 logits"默认行为
+- ② **v0.4.0 `llama_decode` 对 n_tokens > n_batch 是 abort 不是报错**——任意长度 prompt 必须分块
+- ③ **`llama_tokenize` 返回负数 = 需要的缓冲区大小(-n),要扩容重试**,不是错误
+- ④ **GGML_CPU_ALL_VARIANTS 下绝不能硬编码 CPU variant .so**:x86 host 可能是 AMD(无 VEX AVX-VNNI),alderlake variant 直接 SIGILL;正确姿势 = `ggml_backend_load_all_from_path(nativeLibDir)` 评分自动选
+- ⑤ **Android 上 ggml backend 默认 search path 找不到 APK 里的 .so**,必须显式传 nativeLibraryDir(JNI 侧可用 `dladdr` 从自身路径推导,免改 Kotlin 签名);**APK 必须开 `jniLibs.useLegacyPackaging = true`**——不开则 .so 留在 APK 内,dladdr 推导出 `base.apk!/lib/x86_64`,ggml 无法枚举 → reg_count=0
+- ⑥ **UI 输入计数器 "N / 4096" 是字符数不是 token 数**——Sprint 47 因此误判 "生成 6 token";验证推理必须看 `nativeComplete: generated N chars` 日志
+- ⑦ **instrumented 测试模型 fixture 用 `/data/local/tmp/` + 按文件名直连**:该目录权限 `rwxrwx--x`,app 进程不可列目录(listFiles() 返 null)但可按完整路径打开;`/sdcard/` 根目录 scoped storage 下不可列;`/sdcard/Android/data/<pkg>/` 会被 Gradle connectedAndroidTest 结束时卸载测试包连坐删除
+- ⑧ **tearDown 里判 lateinit 用 `::runtime.isInitialized`**:setUp 失败时 tearDown 再抛 UninitializedPropertyAccessException 会掩盖 setUp 的真实错误(Sprint 48 排查时被此坑连骗 3 轮)
+
 ### 🌐 Sprint 47 — emulator 网络隔离突破 + MuseCloud 透明代理(2026-09-24)
 
 **核心成果**:Sprint 46 验证 emulator 端侧推理 (TinyLlama 668MB 加载 1.05s + 推理 token 生成) 通过,但 **chat UI 验证卡在 MuseCloud 注册** — emulator ping 115.191.42.13 `Destination Port Unreachable`,host (192.168.101.38) ping 42ms 正常。Sprint 47 落地方案 A:`adb reverse` + host Python 转发代理。

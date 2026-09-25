@@ -32,86 +32,38 @@ static llama_context * g_ctx     = nullptr;
 static llama_sampler * g_sampler = nullptr;
 static bool           g_inited  = false;
 
+// decode 的物理 batch 上限:v0.4.0 llama_context::decode 对 n_tokens > n_batch
+// 直接 GGML_ABORT,所以 prefill 必须按此分块;生成预算也要避开 n_batch
+static constexpr int kNBatch = 512;
+
 extern "C"
 JNIEXPORT void JNICALL
 Java_com_muse_llama_MuseLlamaRuntime_nativeInit(
         JNIEnv *, jobject) {
     if (g_inited) return;
 
-    // Sprint 44: 强制 dlopen GGML CPU backend shared lib(per-variant 名称)。
-    // llama.cpp v0.4.0 GGML_CPU_ALL_VARIANTS 输出多个 variant:
-    //   - arm64-v8a: libggml-cpu-android_armv8*.so
-    //   - x86_64:    libggml-cpu-<微架构名>.so(alderlake/haswell/sandybridge/x64 等)
-    // 挑当前 ABI 匹配的加载,调 ggml_backend_cpu_init 注册 backend。
-    // 否则 llama_model_load_from_file 会抛 "no backends are loaded"。
-    const char * candidates[] = {
-        // arm64-v8a(真机主流)
-        "libggml-cpu-android_armv9.2_2.so",   // ARMv9.2
-        "libggml-cpu-android_armv9.0_1.so",   // ARMv9.0
-        "libggml-cpu-android_armv8.6_1.so",   // Cortex-A55/A76
-        "libggml-cpu-android_armv8.2_2.so",   // Cortex-A77
-        "libggml-cpu-android_armv8.2_1.so",   // Cortex-A76
-        "libggml-cpu-android_armv8.0_1.so",   // ARMv8.0
-        // x86_64(模拟器主流)
-        "libggml-cpu-alderlake.so",            // Intel 12 代
-        "libggml-cpu-cannonlake.so",
-        "libggml-cpu-cascadelake.so",
-        "libggml-cpu-icelake.so",
-        "libggml-cpu-haswell.so",              // 经典 x86_64
-        "libggml-cpu-x64.so",                  // 通用 x86_64
-        "libggml-cpu-skylakex.so",
-        "libggml-cpu-sapphirerapids.so",
-        "libggml-cpu-cooperlake.so",
-        "libggml-cpu-sandybridge.so",
-        "libggml-cpu-ivybridge.so",
-        "libggml-cpu-piledriver.so",
-        "libggml-cpu-sse42.so",
-        "libggml-cpu-zen4.so",
-        "libggml-cpu.so",                      // generic
-        nullptr,
-    };
-    void * cpu_handle = nullptr;
-    for (int i = 0; candidates[i] != nullptr; i++) {
-        cpu_handle = dlopen(candidates[i], RTLD_NOW | RTLD_GLOBAL);
-        if (cpu_handle != nullptr) {
-            LOGi("nativeInit: dlopen %s success", candidates[i]);
-            break;
-        }
-    }
-    if (cpu_handle != nullptr) {
-        // Sprint 46: GGML_BACKEND_DL=ON 模式下,CPU backend .so 导出的是 ggml_backend_init()
-        // (不是 ggml_backend_cpu_init())。GGML_BACKEND_DL_IMPL 宏在 dl-impl 上下文把
-        // ggml_backend_cpu_reg 包成 ggml_backend_init 供 ggml_backend_load_best() 动态加载。
-        // 但 ggml_backend_load_all() 内部 load_best 列表(cuda/vulkan/...) 不包含 "cpu",
-        // 所以必须手动调 ggml_backend_init() 让 CPU backend 注册到全局 reg 表,
-        // 否则 llama_model_load_from_file 在 "ggml_backend_reg_count() == 0" 检查失败
-        // 返 nullptr("no backends are loaded")。
-        // 同时保留 ggml_backend_cpu_init() 调用以触发 ggml_cpu_init() 的 CPU feature detect。
-        using cpu_init_fn = void (*)();
-        auto cpu_init = (cpu_init_fn) dlsym(cpu_handle, "ggml_backend_cpu_init");
-        if (cpu_init != nullptr) {
-            cpu_init();
-            LOGi("nativeInit: ggml_backend_cpu_init() called (CPU feature detect done)");
-        } else {
-            LOGw("nativeInit: ggml_backend_cpu_init symbol not found");
-        }
-        auto dl_init = (ggml_backend_reg_t (*)()) dlsym(cpu_handle, "ggml_backend_init");
-        if (dl_init != nullptr) {
-            ggml_backend_reg_t reg = dl_init();
-            if (reg != nullptr) {
-                ggml_backend_register(reg);
-                LOGi("nativeInit: ggml_backend_init() registered (CPU backend now in reg table)");
-            } else {
-                LOGw("nativeInit: ggml_backend_init() returned NULL");
-            }
-        } else {
-            LOGw("nativeInit: ggml_backend_init symbol not found (static .so build?)");
-        }
+    // v0.4.0 的 ggml_backend_load_all_from_path 内部会调 load_best("cpu")
+    // (ggml-backend-reg.cpp:599):枚举 <dir>/libggml-cpu-*.so,逐个 dlopen 并调
+    // 其导出的 ggml_backend_score() 按运行时 CPU 特征评分,选最高分注册。
+    // 不要手工 dlopen 固定 variant:alderlake variant 编译了 VEX 编码 AVX-VNNI
+    // kernel,在 AMD Zen4 host 的 emulator 上执行即 SIGILL(ggml_gemv_q4_K_8x8_q8_K,
+    // 实测 2026-09-25)。评分机制会自动选 Zen4 上正确的 zen4/skylakex variant。
+    // Android 上 APK 的 .so 经 useLegacyPackaging 解压到 nativeLibraryDir,但 ggml
+    // 默认 search path(可执行目录/cwd)不含它 —— 必须显式传 lib 目录;用 dladdr
+    // 从本 .so 自身路径推导,免改 Kotlin 签名传 Context。
+    Dl_info self{};
+    if (dladdr((void *) &Java_com_muse_llama_MuseLlamaRuntime_nativeInit, &self) != 0 &&
+        self.dli_fname != nullptr) {
+        std::string selfPath(self.dli_fname);
+        const size_t slash = selfPath.find_last_of('/');
+        const std::string libDir =
+                (slash == std::string::npos) ? std::string(".") : selfPath.substr(0, slash);
+        LOGi("nativeInit: loading backends from %s", libDir.c_str());
+        ggml_backend_load_all_from_path(libDir.c_str());
     } else {
-        LOGw("nativeInit: no libggml-cpu-android_* variant loaded");
+        LOGw("nativeInit: dladdr failed, fallback ggml_backend_load_all()");
+        ggml_backend_load_all();
     }
-
-    ggml_backend_load_all();
     LOGi("nativeInit: ggml_backend_reg_count() = %zu", ggml_backend_reg_count());
     llama_backend_init();
     g_inited = true;
@@ -207,7 +159,7 @@ Java_com_muse_llama_MuseLlamaRuntime_nativeLoadModel(
     std::memset(&ctxParams, 0, sizeof(ctxParams));
     ctxParams.n_ctx = nCtx > 0 ? nCtx : 2048;
     ctxParams.n_threads = nThreads > 0 ? nThreads : 4;
-    ctxParams.n_batch = 512;
+    ctxParams.n_batch = kNBatch;
 
     g_ctx = llama_init_from_model(g_model, ctxParams);
     if (!g_ctx) {
@@ -251,7 +203,7 @@ Java_com_muse_llama_MuseLlamaRuntime_nativeComplete(
     const size_t promptLen = strlen(prompt);
     LOGi("nativeComplete: prompt_len=%zu", promptLen);
 
-    // 1. Tokenize(v0.4.0 7 参)
+    // 1. Tokenize(v0.4.0 7 参;返回值 < 0 = 需要 -n 个 token 的缓冲区,扩容重试)
     int maxTokensToGen = maxTokens > 0 ? maxTokens : 512;
     std::vector<llama_token> promptTokens(maxTokensToGen);
     int nTokens = llama_tokenize(
@@ -263,32 +215,64 @@ Java_com_muse_llama_MuseLlamaRuntime_nativeComplete(
         /*add_special=*/ true,
         /*parse_special=*/ true
     );
+    if (nTokens < 0) {
+        promptTokens.resize((size_t)(-nTokens));
+        nTokens = llama_tokenize(
+            llama_model_get_vocab(g_model),
+            prompt,
+            (int32_t)promptLen,
+            promptTokens.data(),
+            (int32_t)promptTokens.size(),
+            true, true
+        );
+    }
     env->ReleaseStringUTFChars(jPrompt, prompt);
     if (nTokens < 0) {
         LOGe("nativeComplete: tokenization failed (nTokens=%d)", nTokens);
         return env->NewStringUTF("");
     }
-    if (nTokens > (int)promptTokens.size()) {
-        LOGw("nativeComplete: prompt too long (%d > %d), truncating", nTokens, (int)promptTokens.size());
-        nTokens = (int)promptTokens.size();
-    }
     promptTokens.resize(nTokens);
     LOGi("nativeComplete: tokenized %d prompt tokens", nTokens);
 
-    // 2. Prefill(用 llama_batch_get_one 一次生成 batch)
-    llama_batch prefill = llama_batch_get_one(promptTokens.data(), nTokens);
-    prefill.logits[nTokens - 1] = true;  // 最后位置采样
-    if (llama_decode(g_ctx, prefill) != 0) {
-        LOGe("nativeComplete: prefill decode failed");
-        // 注意:llama_batch_get_one 返回的 batch 无需 free(它是栈分配)
-        return env->NewStringUTF("");
+    // 1.5 complete() 语义 = 无状态单轮:清 KV cache(多轮由上层拼 prompt),
+    //     并把 prompt 截到 n_ctx - maxTokensToGen 以内(记忆回写会让 prompt 逐轮变长)
+    if (llama_memory_t mem = llama_get_memory(g_ctx)) {
+        llama_memory_clear(mem, true);
+    }
+    llama_sampler_reset(g_sampler);
+    const int nCtx = (int) llama_n_ctx(g_ctx);
+    // prompt 预算:n_ctx 要给生成留位;超过部分保尾(保住最近上下文),首 token 恢复 BOS
+    const int maxPrompt = nCtx - maxTokensToGen - 8;
+    if (nTokens > maxPrompt) {
+        LOGw("nativeComplete: prompt %d tokens > budget %d, keeping tail", nTokens, maxPrompt);
+        promptTokens.erase(promptTokens.begin(), promptTokens.begin() + (nTokens - maxPrompt));
+        promptTokens[0] = llama_vocab_bos(llama_model_get_vocab(g_model));
+        nTokens = maxPrompt;
     }
 
-    // 3. 生成循环
+    // 2. Prefill:分块喂入,每块 <= n_batch(v0.4.0 对 n_tokens > n_batch 直接
+    //    GGML_ABORT 而不是返回错误,839 token 一次喂入实测 abort;
+    //    logits 保持 nullptr —— decode 自动只给每块最后一个 token 标记 logits,
+    //    中间块多余的一次 logits 物化无害,最终块的末位正是采样所需)。
+    //    无 pos 数组时 decode 按 memory 当前位置顺序编排,分块间自然衔接。
+    int pos = 0;
+    while (pos < nTokens) {
+        const int chunk = (kNBatch < nTokens - pos) ? kNBatch : (nTokens - pos);
+        llama_batch part = llama_batch_get_one(promptTokens.data() + pos, chunk);
+        if (llama_decode(g_ctx, part) != 0) {
+            LOGe("nativeComplete: prefill decode failed at %d/%d", pos + chunk, nTokens);
+            // 注意:llama_batch_get_one 返回的 batch 无需 free(它是栈分配)
+            return env->NewStringUTF("");
+        }
+        pos += chunk;
+    }
+
+    // 3. 生成循环(单 token batch;同时不超过 n_ctx 余量)
     std::string output;
     const llama_vocab * vocab = llama_model_get_vocab(g_model);
     int nCur = nTokens;
-    for (int i = 0; i < maxTokensToGen; i++) {
+    const int genBudget = (nCtx - nTokens > maxTokensToGen) ? maxTokensToGen : (nCtx - nTokens);
+    for (int i = 0; i < genBudget; i++) {
         llama_token newToken = llama_sampler_sample(g_sampler, g_ctx, -1);
         llama_sampler_accept(g_sampler, newToken);
 
@@ -311,10 +295,9 @@ Java_com_muse_llama_MuseLlamaRuntime_nativeComplete(
             output.append(buf, n);
         }
 
-        // 喂下一 token(单 token batch)
+        // 喂下一 token(单 token batch;logits==nullptr 时 decode 自动标记该 token)
         llama_token singleTok = newToken;
         llama_batch next = llama_batch_get_one(&singleTok, 1);
-        next.logits[0] = true;
         if (llama_decode(g_ctx, next) != 0) {
             LOGe("nativeComplete: decode failed at gen %d", i);
             break;
