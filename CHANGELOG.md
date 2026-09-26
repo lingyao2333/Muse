@@ -26,6 +26,18 @@
 
 **e2e 实测**:删除非当前会话 ✅ → 列表实时更新;删除当前会话 ✅ → 列表清空;随后发消息 ✅ 自动建新会话(标题取首条消息),推理正常(EOG 151645)。
 
+### ☁️ Sprint 53.5 — 云端开关接入鸿元调度矩阵 + 路由规则修正(2026-09-26)
+
+**按鸿元基座流程的配置设计**:
+- RSI 引擎在基座内(Muse 只经 `HongyuanSDK_TriggerAutoTune` 触发)→ 配置 = **数据进化同意开关**(关 = Muse 端调度闸门,不发 TriggerAutoTune)+ 手动触发(开启后才可用)
+- 云端层是 dispatcher 三层(cache → 端侧 → MuseCloud)的 remote 档,模型由服务端按 token 路由(无 BYO)→ 配置 = **是否允许云端参与调度**,接入 FastPathBackend mode 矩阵(原 ChatViewModel 硬编码 false)
+- mode 映射:云端开 → OFFLINE_FIRST(端侧优先,云端兜底;不用 ONLINE_FIRST —— 与端侧优先叙事相悖且每条消息都打云端);云端关 → OFFLINE(纯端侧);PRIVATE → 永远 OFFLINE
+
+**实现**:LocalModelManager.cloudEnabled(DataStore 持久化 + setCloudEnabled);ChatViewModel 读开关传 InferenceRequest.cloudEnabled(替换硬编码 false);ModelSettingsViewModel 暴露开关;AI 模型页云端区加 "允许云端参与调度" Switch + 云端状态行(端点 404 暂未开放)
+
+**发现并修复路由缺陷**:InferenceRouter 规则 4(云端开启分支)要求 `!requiresMemory` 才走 FAST_PATH,而 ChatViewModel 恒传 requiresMemory=true → **云端开启后全部消息落 ORCHESTRATION(echo mock)**。修复:去掉 !requiresMemory(记忆是 FAST_PATH 本地能力)。复测:cloud ON + "hello again" → FAST_PATH → 本地中文回复 ✅(修复前同消息 = Echo 回声,截图对照)
+
+
 
 ### ⚡ Sprint 51 — temperature 参数生效 + 水印移出 prompt + 记忆对话体注入,复测验证(2026-09-26)
 

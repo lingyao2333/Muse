@@ -38,6 +38,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
@@ -97,7 +98,13 @@ fun ModelSettingsScreen(
             item {
                 SectionHeader("云端模型", "MuseCloud 透明代理 · 登录即用,无需配置")
             }
-            item { CloudModelsSection() }
+            item {
+                val cloudEnabled by viewModel.cloudEnabled.collectAsState()
+                CloudModelsSection(
+                    cloudEnabled = cloudEnabled,
+                    setCloudEnabled = viewModel::setCloudEnabled,
+                )
+            }
             item { PrivacyHint() }
         }
     }
@@ -168,11 +175,24 @@ private fun SectionHeader(title: String, subtitle: String) {
  * dispatcher 自动降级本地;端点上线后登录用户零配置可用。
  */
 @Composable
-private fun CloudModelsSection() {
+private fun CloudModelsSection(
+    cloudEnabled: Boolean,
+    setCloudEnabled: (Boolean) -> Unit,
+) {
     MuseSettingCard(title = "云端模型 (MuseCloud)", titleColor = MaterialTheme.colorScheme.secondary) {
         MuseSettingRow(
-            label = "云端推理",
-            value = "暂未开放",
+            label = "允许云端参与调度",
+            value = if (cloudEnabled) "已开启(端侧优先,云端兜底)" else "已关闭(纯端侧)",
+            valueColor = if (cloudEnabled) MaterialTheme.colorScheme.primary
+                         else MaterialTheme.colorScheme.onSurfaceVariant,
+            showDivider = true,
+            trailing = {
+                Switch(checked = cloudEnabled, onCheckedChange = { setCloudEnabled(it) })
+            },
+        )
+        MuseSettingRow(
+            label = "云端状态",
+            value = "暂未开放(端点 404)",
             valueColor = MaterialTheme.colorScheme.error,
         )
         MuseSettingRow(

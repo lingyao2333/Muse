@@ -119,6 +119,7 @@ class SettingsViewModel @Inject constructor(
     }
 
     fun triggerRsiOnDemand() {
+        if (!_rsiEnabled.value) return                  // Sprint 53:调度闸门,关闭时不出手
         if (_rsiState.value is RsiState.Running) return  // 防双击
         _rsiState.value = RsiState.Running
         viewModelScope.launch {

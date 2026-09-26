@@ -43,6 +43,12 @@ class ModelSettingsViewModel @Inject constructor(
 
     private val toastFlow = MutableStateFlow<String?>(null)
 
+    /** Sprint 53:是否允许云端(MuseCloud remote 档)参与调度 */
+    val cloudEnabled = manager.cloudEnabled
+        .stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
+    fun setCloudEnabled(on: Boolean) = manager.setCloudEnabled(on)
+
     val uiState: StateFlow<ModelSettingsUiState> = combine(
         manager.selectedModelName,
         toastFlow,

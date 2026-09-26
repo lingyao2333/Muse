@@ -32,6 +32,7 @@ package com.muse.local
 
 import android.content.Context
 import android.net.Uri
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -41,6 +42,7 @@ import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -78,10 +80,31 @@ class LocalModelManager @Inject constructor(
     val activeModelName: StateFlow<String?> = _activeModelName.asStateFlow()
 
     private val selectedKey = stringPreferencesKey("selected_model_name")
+    private val cloudEnabledKey = booleanPreferencesKey("cloud_enabled")
 
     /** 用户在设置页选中的模型名(DataStore 持久化) */
     val selectedModelName: Flow<String?> =
         context.localModelDataStore.data.map { prefs -> prefs[selectedKey] }
+
+    /**
+     * Sprint 53:是否允许云端(MuseCloud remote 档)参与调度。
+     * 对齐鸿元 hybrid dispatcher 三层流程(cache → 端侧 → 云端兜底):
+     *   - true  → FastPathBackend 走 OFFLINE_FIRST(端侧优先,云端兜底)
+     *   - false → OFFLINE(纯端侧,不发云端请求)
+     * PRIVATE 人格永远 OFFLINE,不受此开关影响(FastPathBackend 铁律)。
+     */
+    val cloudEnabled: Flow<Boolean> =
+        context.localModelDataStore.data.map { prefs -> prefs[cloudEnabledKey] ?: false }
+
+    fun setCloudEnabled(on: Boolean) {
+        ioScope.launch {
+            context.localModelDataStore.edit { it[cloudEnabledKey] = on }
+        }
+    }
+
+    private val ioScope = kotlinx.coroutines.CoroutineScope(
+        kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO
+    )
 
     companion object {
         /**

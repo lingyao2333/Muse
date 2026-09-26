@@ -75,10 +75,14 @@ class FastPathBackend @Inject constructor(
         //   - isOffline → 强制 OFFLINE(断网)
         //   - cloudEnabled=true + 非 PRIVATE + 非离线 → ONLINE_FIRST(本地优先降级 BYO)
         //   - 其它 → OFFLINE_FIRST(默认本地优先)
+        // Sprint 53 对齐鸿元三层叙事(cache → 端侧 distill → 云端大模型兜底):
+        //   云端开启 → OFFLINE_FIRST(端侧优先,本地答不了才走云端兜底)。
+        //   不用 ONLINE_FIRST(云优先)—— 与端侧优先叙事相悖,且会让每条消息
+        //   都先打一次云端请求;云端不可用时 remote provider 返 null 自动落本地
         val mode = when {
             request.personaType == PersonaType.PRIVATE -> HybridMode.OFFLINE
             request.isOffline -> HybridMode.OFFLINE
-            request.cloudEnabled -> HybridMode.ONLINE_FIRST
+            request.cloudEnabled -> HybridMode.OFFLINE_FIRST
             else -> HybridMode.OFFLINE_FIRST
         }
         val hybridRequest = HybridRequest(

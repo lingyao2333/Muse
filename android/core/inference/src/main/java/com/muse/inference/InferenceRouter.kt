@@ -75,9 +75,12 @@ class InferenceRouter @Inject constructor(
                 }
             }
 
-            // 规则 4: 启用云端,优先级编排,简单走 fast
+            // 规则 4: 启用云端,简单请求走 fast(端侧优先)。
+            // Sprint 53:去掉 !requiresMemory —— 记忆是 FAST_PATH 的本地能力
+            // (FastPathBackend 自带记忆取回),要求记忆不应把消息推去编排路径;
+            // 此前 cloud 开启后 requiresMemory 恒 true → 全部落 ORCHESTRATION echo
             else -> when {
-                complexity == Complexity.SIMPLE && !request.requiresTools && !request.requiresMemory ->
+                complexity == Complexity.SIMPLE && !request.requiresTools ->
                     InferencePath.FAST_PATH
                 else -> InferencePath.ORCHESTRATION_PATH
             }
