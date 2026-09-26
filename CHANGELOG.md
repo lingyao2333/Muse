@@ -6,6 +6,17 @@
 
 ## [Unreleased]
 
+### 🗑️ Sprint 52 — 会话删除功能(硬删除 + 二次确认)(2026-09-26)
+
+**设计决策(归档 vs 删除)**:选择**硬删除**为主 —— ① Muse 隐私优先定位,"数据可撤销"是产品叙事核心;② 归档若无配套归档浏览/恢复 UI,等于"看不见但占空间",体验更差;③ 防误删用二次确认弹窗解决。schema 的 `archived` 字段与 SessionDao.archive() 均已预留,未来补归档零迁移成本。
+
+**实现**:
+- ChatViewModel.deleteSession():messageRepository.deleteBySession()(显式删消息)+ sessionRepository.delete()(FK CASCADE 兜底);删除当前会话时置空 currentSessionId,ChatScreen 的 LaunchedEffect(sessions) 自动切换;全部删空后 sendMessage 自动建新会话
+- ChatScreen 抽屉:每个会话行右侧加删除图标 → 确认弹窗「「标题」及其全部消息将被永久删除,此操作不可恢复。」[取消/删除]
+
+**e2e 实测**:删除非当前会话 ✅ → 列表实时更新;删除当前会话 ✅ → 列表清空;随后发消息 ✅ 自动建新会话(标题取首条消息),推理正常(EOG 151645)。
+
+
 ### ⚡ Sprint 51 — temperature 参数生效 + 水印移出 prompt + 记忆对话体注入,复测验证(2026-09-26)
 
 **3 项改进**(针对 Sprint 50 复核发现的指令遵循偏差):

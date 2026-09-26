@@ -35,6 +35,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AddReaction
 import androidx.compose.material.icons.outlined.AttachFile
 import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Menu
 import androidx.compose.material.icons.outlined.MoreVert
@@ -63,6 +64,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -94,6 +98,8 @@ fun ChatScreen(
     val isGenerating by viewModel.isGenerating.collectAsState()
     val currentSessionId by viewModel.currentSessionId.collectAsState()
     val modelChip by viewModel.modelChip.collectAsState()
+    // Sprint 52:待删除会话(非 null 时显示确认弹窗)
+    var pendingDeleteSession by remember { mutableStateOf<com.muse.protocol.Session?>(null) }
     val error by viewModel.error.collectAsState()
     val lastResponse by viewModel.lastResponse.collectAsState()
     val isLocked by viewModel.isLocked.collectAsState()
@@ -191,11 +197,25 @@ fun ChatScreen(
                     )
                     Spacer(Modifier.height(4.dp))
                     sessions.forEach { session ->
-                        NavigationDrawerItem(
-                            label = { Text(session.title) },
-                            selected = session.id == currentSessionId,
-                            onClick = { viewModel.switchSession(session.id) },
-                        )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            NavigationDrawerItem(
+                                label = { Text(session.title) },
+                                selected = session.id == currentSessionId,
+                                onClick = { viewModel.switchSession(session.id) },
+                                modifier = Modifier.weight(1f),
+                            )
+                            IconButton(
+                                onClick = { pendingDeleteSession = session },
+                                modifier = Modifier.size(32.dp),
+                            ) {
+                                Icon(
+                                    Icons.Outlined.Delete,
+                                    contentDescription = "删除会话",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            }
+                        }
                     }
                     Spacer(Modifier.weight(1f))
 
@@ -395,6 +415,29 @@ fun ChatScreen(
             title = { Text("错误") },
             text = { Text(msg) },
             confirmButton = { TextButton(onClick = viewModel::dismissError) { Text("好") } },
+        )
+    }
+
+    pendingDeleteSession?.let { session ->
+        AlertDialog(
+            onDismissRequest = { pendingDeleteSession = null },
+            title = { Text("删除会话") },
+            text = {
+                Text("「${session.title}」及其全部消息将被永久删除,此操作不可恢复。")
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        viewModel.deleteSession(session.id)
+                        pendingDeleteSession = null
+                    },
+                ) {
+                    Text("删除", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDeleteSession = null }) { Text("取消") }
+            },
         )
     }
 }

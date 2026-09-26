@@ -121,6 +121,22 @@ class ChatViewModel @Inject constructor(
         _lastResponse.value = null
     }
 
+    /**
+     * 删除会话(Sprint 52,硬删除:消息经 FK CASCADE 一并清除)。
+     * 删除的是当前会话时置空 currentSessionId,
+     * ChatScreen 的 LaunchedEffect(sessions) 会自动切到剩余首个会话,
+     * 全部删空后 sendMessage 会自动建新会话。
+     */
+    fun deleteSession(sessionId: String) {
+        viewModelScope.launch {
+            messageRepository.deleteBySession(sessionId)
+            sessionRepository.delete(sessionId)
+            if (_currentSessionId.value == sessionId) {
+                _currentSessionId.value = null
+            }
+        }
+    }
+
     fun createNewSession() {
         viewModelScope.launch {
             val persona = (personaState.value as? PersonaState.Active)?.persona ?: return@launch
