@@ -27,6 +27,7 @@ import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -89,7 +90,14 @@ fun ModelSettingsScreen(
             modifier = Modifier.fillMaxSize().padding(padding).padding(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            item {
+                SectionHeader("本地模型", "端侧推理 · 数据不出设备 · 离线可用")
+            }
             item { LocalModelsSection(state, viewModel) { pickFile.launch(arrayOf("*/*")) } }
+            item {
+                SectionHeader("云端模型", "MuseCloud 透明代理 · 登录即用,无需配置")
+            }
+            item { CloudModelsSection() }
             item { PrivacyHint() }
         }
     }
@@ -101,7 +109,7 @@ private fun LocalModelsSection(
     viewModel: ModelSettingsViewModel,
     onImportClick: () -> Unit,
 ) {
-    MuseSettingCard(title = "本地模型 (${state.models.size})", titleColor = MaterialTheme.colorScheme.primary) {
+    MuseSettingCard(title = "本地模型 (${state.models.size} 个)", titleColor = MaterialTheme.colorScheme.primary) {
         if (state.models.isEmpty()) {
             MuseSettingRow(
                 label = "models/ 目录为空",
@@ -135,6 +143,60 @@ private fun LocalModelsSection(
         Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
             OutlinedButton(onClick = onImportClick) { Text("选择文件…") }
         }
+    }
+}
+
+@Composable
+private fun SectionHeader(title: String, subtitle: String) {
+    Column(modifier = Modifier.padding(horizontal = 8.dp)) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.primary,
+        )
+        Text(
+            text = subtitle,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+/**
+ * Sprint 52:云端模型独立区块 —— 与本地模型明确区分。
+ * 当前状态如实展示:MuseCloud /api/v1/chat/completions 未上线(404),
+ * dispatcher 自动降级本地;端点上线后登录用户零配置可用。
+ */
+@Composable
+private fun CloudModelsSection() {
+    MuseSettingCard(title = "云端模型 (MuseCloud)", titleColor = MaterialTheme.colorScheme.secondary) {
+        MuseSettingRow(
+            label = "云端推理",
+            value = "暂未开放",
+            valueColor = MaterialTheme.colorScheme.error,
+        )
+        MuseSettingRow(
+            label = "端点",
+            value = "/api/v1/chat/completions",
+            showDivider = true,
+        )
+        MuseSettingRow(
+            label = "认证",
+            value = "Muse 登录 token 自动携带",
+            showDivider = true,
+        )
+        MuseSettingRow(
+            label = "降级策略",
+            value = "云端不可用自动回落本地",
+            showDivider = false,
+        )
+        Spacer(Modifier.height(8.dp))
+        Text(
+            text = "MuseCloud 端点上线后,登录用户零配置即可使用云端大模型;PRIVATE 人格不受影响,永远只走本地。",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 8.dp),
+        )
     }
 }
 

@@ -6,6 +6,16 @@
 
 ## [Unreleased]
 
+### 🧩 Sprint 53 — 设置页改进:RSI 调度改开关 + AI 模型页本地/云端分区(owner 反馈)(2026-09-26)
+
+**owner 反馈**:① RSI 调度"应该是是否开启"而非"立即触发";② AI 模型页应区分本地模型与云端模型。
+
+1. **鸿元 RSI 调度 → 开关控制**:新增 "开启 RSI 调度" Switch(DataStore `settings_prefs` 持久化,`@ApplicationContext Context` 注入 DataStore);开启后才显示 "立即触发 RSI" 按钮行(手动触发保留,作为开关开启后的辅助动作)
+2. **AI 模型页分区**:
+   - 本地模型区:SectionHeader「本地模型 / 端侧推理 · 数据不出设备 · 离线可用」+ 模型列表卡(激活/删除/导入)
+   - 云端模型区(新增):SectionHeader「云端模型 / MuseCloud 透明代理 · 登录即用,无需配置」+ 状态卡如实展示 —— 云端推理「暂未开放」(MuseCloud 端点 404)、端点 /api/v1/chat/completions、认证 = 登录 token 自动携带、降级策略 = 云端不可用自动回落本地
+   - 模型隐私说明卡保留
+
 ### 🗑️ Sprint 52 — 会话删除功能(硬删除 + 二次确认)(2026-09-26)
 
 **设计决策(归档 vs 删除)**:选择**硬删除**为主 —— ① Muse 隐私优先定位,"数据可撤销"是产品叙事核心;② 归档若无配套归档浏览/恢复 UI,等于"看不见但占空间",体验更差;③ 防误删用二次确认弹窗解决。schema 的 `archived` 字段与 SessionDao.archive() 均已预留,未来补归档零迁移成本。

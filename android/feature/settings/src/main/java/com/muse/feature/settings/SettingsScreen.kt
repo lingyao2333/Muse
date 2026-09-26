@@ -64,6 +64,7 @@ fun SettingsScreen(
     val personas by viewModel.personas.collectAsState()
     val cryptoMode by viewModel.cryptoMode.collectAsState()
     val rsiState by viewModel.rsiState.collectAsState()
+    val rsiEnabled by viewModel.rsiEnabled.collectAsState()
     val context = LocalContext.current
     val coroutineScope = rememberCoroutineScope()
 
@@ -246,35 +247,50 @@ fun SettingsScreen(
                 }
             }
 
-            // ============ Sprint 27 P0-1:鸿元 RSI 触发入口(任务 6.2)============
+            // ============ Sprint 27 P0-1 / Sprint 52:RSI 调度 = 是否开启(开关)============
             item {
                 MuseSettingCard(
                     title = "鸿元 RSI 调度",
                     titleColor = MaterialTheme.colorScheme.primary,
                 ) {
                     MuseSettingRow(
-                        label = "立即触发 RSI",
-                        value = when (val s = rsiState) {
-                            is SettingsViewModel.RsiState.Idle -> "就绪"
-                            is SettingsViewModel.RsiState.Running -> "执行中..."
-                            is SettingsViewModel.RsiState.Success -> "✓ ${s.status}"
-                            is SettingsViewModel.RsiState.Failed -> "✗ ${s.reason}"
-                        },
-                        valueColor = when (rsiState) {
-                            is SettingsViewModel.RsiState.Success -> MaterialTheme.colorScheme.primary
-                            is SettingsViewModel.RsiState.Failed -> MaterialTheme.colorScheme.error
-                            else -> MaterialTheme.colorScheme.onSurfaceVariant
-                        },
+                        label = "开启 RSI 调度",
+                        value = if (rsiEnabled) "已开启" else "已关闭",
+                        valueColor = if (rsiEnabled) MaterialTheme.colorScheme.primary
+                                     else MaterialTheme.colorScheme.onSurfaceVariant,
                         showDivider = false,
                         trailing = {
-                            Button(
-                                onClick = { viewModel.triggerRsiOnDemand() },
-                                enabled = rsiState !is SettingsViewModel.RsiState.Running,
-                            ) {
-                                Text("立即 RSI")
-                            }
+                            Switch(
+                                checked = rsiEnabled,
+                                onCheckedChange = { viewModel.setRsiEnabled(it) },
+                            )
                         },
                     )
+                    if (rsiEnabled) {
+                        MuseSettingRow(
+                            label = "立即触发 RSI",
+                            value = when (val s = rsiState) {
+                                is SettingsViewModel.RsiState.Idle -> "就绪"
+                                is SettingsViewModel.RsiState.Running -> "执行中..."
+                                is SettingsViewModel.RsiState.Success -> "✓ ${s.status}"
+                                is SettingsViewModel.RsiState.Failed -> "✗ ${s.reason}"
+                            },
+                            valueColor = when (rsiState) {
+                                is SettingsViewModel.RsiState.Success -> MaterialTheme.colorScheme.primary
+                                is SettingsViewModel.RsiState.Failed -> MaterialTheme.colorScheme.error
+                                else -> MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                            showDivider = false,
+                            trailing = {
+                                Button(
+                                    onClick = { viewModel.triggerRsiOnDemand() },
+                                    enabled = rsiState !is SettingsViewModel.RsiState.Running,
+                                ) {
+                                    Text("立即 RSI")
+                                }
+                            },
+                        )
+                    }
                     Spacer(Modifier.height(4.dp))
                 }
             }

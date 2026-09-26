@@ -25,6 +25,7 @@ import com.muse.memory.repo.PersonaRepository
 import com.muse.persona.PersonaEngine
 import com.muse.persona.PersonaState
 import com.muse.protocol.Persona
+import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -37,11 +38,19 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import android.content.Context
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.preferencesDataStore
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import javax.inject.Inject
 
+private val Context.settingsDataStore by preferencesDataStore(name = "settings_prefs")
+
 @HiltViewModel
 class SettingsViewModel @Inject constructor(
+    @ApplicationContext private val context: Context,
     private val personaEngine: PersonaEngine,
     private val personaRepository: PersonaRepository,
     private val memoryRepository: MemoryRepository,
@@ -86,6 +95,28 @@ class SettingsViewModel @Inject constructor(
     /** Sprint 27 P0-1:触发鸿元 Scheduler RSI cycle (UI 按"立即 RSI"按钮) */
     private val _rsiState = MutableStateFlow<RsiState>(RsiState.Idle)
     val rsiState: StateFlow<RsiState> = _rsiState.asStateFlow()
+
+    /**
+     * Sprint 52:RSI 调度是否开启(DataStore 持久化)。
+     * UI 从"立即触发"按钮改为"是否开启"开关 —— 开关关闭时手动触发不可用,
+     * 未来自动调度也以此为准。
+     */
+    private val _rsiEnabled = MutableStateFlow(false)
+    val rsiEnabled: StateFlow<Boolean> = _rsiEnabled.asStateFlow()
+
+    init {
+        viewModelScope.launch {
+            _rsiEnabled.value = context.settingsDataStore.data
+                .first()[booleanPreferencesKey("rsi_enabled")] ?: false
+        }
+    }
+
+    fun setRsiEnabled(on: Boolean) {
+        _rsiEnabled.value = on
+        viewModelScope.launch {
+            context.settingsDataStore.edit { it[booleanPreferencesKey("rsi_enabled")] = on }
+        }
+    }
 
     fun triggerRsiOnDemand() {
         if (_rsiState.value is RsiState.Running) return  // 防双击
