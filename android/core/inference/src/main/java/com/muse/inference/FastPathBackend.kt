@@ -87,6 +87,9 @@ class FastPathBackend @Inject constructor(
             mode = mode.value,
             personaId = personaKey(request.personaType),
             isPrivate = request.personaType == PersonaType.PRIVATE,
+            // Sprint 51:温度 0.3 —— host temp=0 对照显示低温度下约束遵循
+            // ("用中文回答"/"只回数字")显著改善;0.7 采样会随机偏离指令
+            temperature = 0.3f,
         )
 
         val dispatchResult: HybridResponse? = withContext(Dispatchers.IO) {
@@ -149,7 +152,8 @@ class FastPathBackend @Inject constructor(
         appendLine("2. 不提供医疗诊断、法律意见、心理咨询专业结论。")
         appendLine("3. 不涉及未成年人色情、暴力、毒品。")
         appendLine("4. 自杀/自残关键词 → 推 010-82951332 心理热线。")
-        appendLine("5. 每条回复必须带\"由 AI 生成\"标识。")
+        // 规则 5("由 AI 生成"标识)由 ChatScreen 消息气泡的 UI 徽标负责 ——
+        // Sprint 51 实测:写进 prompt 会让模型把水印复述进正文,与徽标重复
         appendLine()
 
         // 2. 角色
@@ -157,11 +161,18 @@ class FastPathBackend @Inject constructor(
         appendLine("Persona: ${request.personaType.name}")
         appendLine()
 
-        // 3. 记忆上下文
+        // 3. 记忆上下文(对话体 —— Sprint 51 实测 key=value 格式对 1.5B 模型
+        //    的记忆回溯不可用,模型只会复读水印;对话体更贴合 ChatML 训练分布)
         if (memoryContext.isNotEmpty()) {
-            appendLine("## 记忆上下文")
+            appendLine("## 此前对话摘要")
             memoryContext.forEach { item ->
-                appendLine("- [${item.salience}] ${item.key} = ${item.value}")
+                val idx = item.value.indexOf(" → ")
+                if (idx > 0) {
+                    appendLine("用户: ${item.value.substring(0, idx)}")
+                    appendLine("助手: ${item.value.substring(idx + 3)}")
+                } else {
+                    appendLine("- ${item.value}")
+                }
             }
             appendLine()
         }

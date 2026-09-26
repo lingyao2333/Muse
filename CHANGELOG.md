@@ -6,6 +6,22 @@
 
 ## [Unreleased]
 
+### ⚡ Sprint 51 — temperature 参数生效 + 水印移出 prompt + 记忆对话体注入,复测验证(2026-09-26)
+
+**3 项改进**(针对 Sprint 50 复核发现的指令遵循偏差):
+1. **temperature 参数真正生效**:原 nativeLoadModel 构建全局采样链固定 temp=0.7,`complete(temperature)` 一直被忽略。改为 **nativeComplete 每次调用重建采样链**(top_k 40 / top_p 0.9 / temp=入参 / dist 种子 42,同 prompt 可复现)。顺带修复 python 编辑事故引入的两个 NUL 字节(clang 碰巧容忍,已清零)
+2. **合规水印移出 prompt**:规则 5 删除(UI 消息气泡的 "✨ AI 生成" 徽标负责)—— 此前模型会把水印复述进正文与徽标重复
+3. **记忆注入改对话体**:FastPathBackend 记忆上下文从 `key = 输入 → 回复`(带 salience 数值)改为 `用户:/助手:` 对话摘要;温度显式 0.3( host temp=0 对照证明约束遵循显著改善)
+
+**复测(同型问题对照)**:
+| 问题 | 改进前 | 改进后 |
+|---|---|---|
+| Capital of France? answer in Chinese, just city name | —(新题) | **"巴黎"**(中文+简洁 ✅);旧题(China)答英文 "Beijing" 系记忆锚定(历史答案英文) |
+| What is 12 plus 34? just the number | —(新题) | **"12 + 34 = 46"** 正确,正文无水印重复 ✅ |
+| Capital of China(重复旧题) | Beijing | Beijing(记忆锚定历史答案,真实多轮行为) |
+| What math question did I just ask? | 由 AI 生成 ×2(复读) | 仍弱(1.5B 显式回溯不可靠;彻底解法 = 最近 N 轮以真实 ChatML 轮次注入,留 Sprint 52) |
+
+
 ### 🧭 Sprint 50 — 备份导航缺陷修复 + 登录态直达 chat,UI 端到端中文回复闭环(2026-09-26)
 
 **核心成果**:chat UI 全链路验证闭环 —— 冷启动直达 chat → 发消息 → **AI 中文回复渲染**:
