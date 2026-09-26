@@ -27,6 +27,7 @@ enum class SplashDestination {
 @HiltViewModel
 class SplashViewModel @Inject constructor(
     private val authSessionStore: AuthSessionStore,
+    private val authSession: com.muse.feature.sync.api.AuthSession,
 ) : ViewModel() {
 
     private val _destination = MutableStateFlow<SplashDestination?>(null)
@@ -35,7 +36,10 @@ class SplashViewModel @Inject constructor(
     init {
         viewModelScope.launch {
             delay(3000) // 启动屏停留 3 秒
-            _destination.value = if (authSessionStore.peekLastResponse() != null) {
+            // Sprint 50:改用 AuthSession.isLoggedIn()(EncryptedSharedPreferences 持久化,
+            // bootstrap() 已在 MuseApp.onCreate 恢复)。原 peekLastResponse() 是纯内存态,
+            // 进程重启后恒为 null → 每次重启都被强制重走 onboarding+login+backup
+            _destination.value = if (authSession.isLoggedIn() || authSessionStore.peekLastResponse() != null) {
                 SplashDestination.Chat
             } else {
                 SplashDestination.Onboarding

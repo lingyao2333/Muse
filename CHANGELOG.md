@@ -6,6 +6,27 @@
 
 ## [Unreleased]
 
+### 🧭 Sprint 50 — 备份导航缺陷修复 + 登录态直达 chat,UI 端到端中文回复闭环(2026-09-26)
+
+**核心成果**:chat UI 全链路验证闭环 —— 冷启动直达 chat → 发消息 → **AI 中文回复渲染**:
+```
+[user] Hello! Please introduce yourself in Chinese in one sentence.
+[muse] 您好，我是灵犀，一个诚实、有帮助的本地 AI 伙伴。   ✨ AI 生成 · FAST_PATH
+[chip] qwen2.5-1.5b · 本地    [llama.cpp] EOG at gen 17 (token id 151645 = <|im_end|>)
+```
+
+**3 个导航/状态修复**:
+1. **备份页自跳**(MnemonicBackupScreen):`LaunchedEffect` 先查 `isBackupDone()`,已完成立即 `onBackupCompleted()` 跳 main —— 任何误导航/返回/震荡到备份屏都自我纠正,不再出现 "✓ 已备份,进入 Muse" 禁用按钮困死;未完成时才 `generateIfNeeded()`
+2. **Splash 判定改用持久化登录态**:`authSession.isLoggedIn()`(EncryptedSharedPreferences,bootstrap() 已在 MuseApp 恢复)替代纯内存的 `peekLastResponse()` —— 修复"每次重启都被强制重走 onboarding+login+backup"。
+3. **token 监听器加 splash 守卫**:nav 图的 token-empty 监听不再在 splash 阶段抢导航(避免与 splash 自身决策竞态)
+
+**e2e 过程中发现并绕过的干扰**(非 Muse 缺陷):emulator 冷启动后 Google Photos 首启引导 / Camera / Bubbles 设置页接连抢前台,`pm disable-user` 逐个禁用后恢复
+
+**Pitfall 固化**:
+- ① **Compose 界面的 tap 坐标必须用 uiautomator dump 的 a11y 树核对** —— 发送按钮在 IME 打开时实际位于 (996,1490),目测的 (995,1583) 差 93px 全部落空;a11y 树中 content-desc="发送" 的节点即真实位置
+- ② **chat 为返回栈根时,BACK/ESC 会直接退到 launcher**(不是只收键盘)—— 输入后收键盘要用点击输入框外区域等方式,或直接在 IME 打开状态下点发送
+- ③ emulator 冷启动的 Google 系首启引导(Photos/Camera/Bubbles)会连片抢前台,`pm disable-user` 是干净解法
+
 ### 🎯 Sprint 49 — 乱码总根因修复(context params memset 清零)+ 默认模型切 Qwen2.5 + chat template(2026-09-25/26)
 
 **核心成果**:端侧推理首次产出**连贯中文回复**。模拟器实测:

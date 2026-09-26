@@ -26,6 +26,7 @@ android {
 dependencies {
     implementation(project(":core:designsystem"))
     implementation(project(":core:crypto"))  // AuthSessionStore 判定登录
+    implementation(project(":feature:sync")) // Sprint 50: 改用 AuthSession.isLoggedIn() 判定(token 持久化)
 
     implementation(libs.androidx.core.ktx)
     implementation(platform(libs.androidx.compose.bom))

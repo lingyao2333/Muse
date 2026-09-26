@@ -113,7 +113,16 @@ fun MnemonicBackupScreen(
     loginResponse: LoginResponse,
     onBackupCompleted: () -> Unit,
 ) {
-    LaunchedEffect(Unit) { viewModel.generateIfNeeded() }
+    LaunchedEffect(Unit) {
+        // Sprint 50:已完成的备份屏不允许停留 —— 任何导航到此屏(误导航/返回键/震荡)
+        // 都立即跳回 main。原缺陷:完成态按钮 enabled=false 无法点击,用户被困死,
+        // 且每次重进都重新生成一套全新助记词
+        if (viewModel.isBackupDone()) {
+            onBackupCompleted()
+            return@LaunchedEffect
+        }
+        viewModel.generateIfNeeded()
+    }
     LaunchedEffect(viewModel) { viewModel.onBackupCompleted = { _ -> onBackupCompleted() } }
 
     val scrollState = rememberScrollState()

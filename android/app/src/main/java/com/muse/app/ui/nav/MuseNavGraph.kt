@@ -85,7 +85,8 @@ fun MuseNavGraph(
     val sessionState by startRouteVm.authSession.state.collectAsState()
     LaunchedEffect(sessionState.accessToken) {
         val tokenEmpty = sessionState.accessToken.isBlank()
-        val notInAuth = currentRoute != Screen.Auth.route
+        // Sprint 50:splash 自己负责按登录态导航,监听器不抢;仅在主流程区域才兜底跳 login
+        val notInAuth = currentRoute != Screen.Auth.route && currentRoute != Screen.Splash.route
         if (tokenEmpty && notInAuth) {
             navController.navigate(Screen.Auth.route) {
                 popUpTo(navController.graph.findStartDestination().id) {
