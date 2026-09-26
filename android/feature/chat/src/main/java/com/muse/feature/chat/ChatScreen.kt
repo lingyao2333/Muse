@@ -93,6 +93,7 @@ fun ChatScreen(
     val input by viewModel.input.collectAsState()
     val isGenerating by viewModel.isGenerating.collectAsState()
     val currentSessionId by viewModel.currentSessionId.collectAsState()
+    val modelChip by viewModel.modelChip.collectAsState()
     val error by viewModel.error.collectAsState()
     val lastResponse by viewModel.lastResponse.collectAsState()
     val isLocked by viewModel.isLocked.collectAsState()
@@ -339,6 +340,7 @@ fun ChatScreen(
                     ChatInputBar(
                         input = input,
                         personaName = personaName,
+                        modelChip = modelChip,
                         onInputChange = viewModel::onInputChange,
                         isGenerating = isGenerating,
                         isLocked = isLocked,
@@ -401,6 +403,7 @@ fun ChatScreen(
 private fun ChatInputBar(
     input: String,
     personaName: String,
+    modelChip: String,
     onInputChange: (String) -> Unit,
     isGenerating: Boolean,
     isLocked: Boolean,
@@ -438,7 +441,7 @@ private fun ChatInputBar(
                         )
                         Spacer(Modifier.width(6.dp))
                         Text(
-                            text = "Qwen3.8-27B · 本地",
+                            text = "$modelChip · 本地",
                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
                             color = MaterialTheme.colorScheme.onSecondaryContainer,
                         )

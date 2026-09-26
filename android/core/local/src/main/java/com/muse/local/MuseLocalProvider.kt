@@ -40,9 +40,48 @@ class MuseLocalProvider @Inject constructor(
     private val llama: MuseLlamaRuntime,
 ) : HongyuanHybridProvider {
 
-    override fun name(): String = "muse-local-tinyllama"
+    override fun name(): String =
+        "muse-local-" + (llama.modelName?.substringBefore('.') ?: "unloaded")
 
     override fun available(): Boolean = llama.isLoaded()
+
+    /**
+     * 按已加载模型套 chat template(Sprint 49 修回复乱码):
+     * FastPathBackend 拼的 prompt 是"规则+记忆+用户输入"的文档体,直接裸喂
+     * instruct 模型会输出乱码 —— 必须包进模型训练时的对话格式。
+     * 模型名来自 GGUF 文件名(llama.modelName),未知模型退回裸 prompt。
+     */
+    /**
+     * addSpecial:是否让 JNI 侧 tokenizer 附加 BOS。
+     *   - Llama2 系需要 <s>(true);
+     *   - Qwen2/ChatML 不能加 —— v0.4.0 对 qwen2 的 add_special 会前置
+     *     <|endoftext|>,模型立即吐 <|im_end|>(实测 EOG at gen 0,回复为空)。
+     */
+    private data class PromptSpec(val text: String, val addSpecial: Boolean)
+
+    private fun applyChatTemplate(userContent: String): PromptSpec {
+        val model = llama.modelName.orEmpty()
+        val sys = "你是 Muse(灵犀),一个诚实、有帮助的本地 AI 伙伴。" +
+            "始终用与用户相同的语言回答;每条回复代表 Muse 而非真人。"
+        return when {
+            model.contains("qwen", ignoreCase = true) -> PromptSpec(
+                "<|im_start|>system\n$sys<|im_end|>\n" +
+                    "<|im_start|>user\n$userContent<|im_end|>\n" +
+                    "<|im_start|>assistant\n",
+                addSpecial = false,
+            )
+            model.contains("minicpm", ignoreCase = true) -> PromptSpec(
+                "$sys\n<用户>$userContent <AI>",
+                addSpecial = false,
+            )
+            model.contains("tinyllama", ignoreCase = true) || model.contains("llama", ignoreCase = true) ->
+                PromptSpec(
+                    "[INST] <<SYS>>\n$sys\n<</SYS>>\n\n$userContent [/INST]",
+                    addSpecial = true,
+                )
+            else -> PromptSpec(userContent, addSpecial = true)
+        }
+    }
 
     /**
      * 鸿元 dispatcher 调的真实推理入口
@@ -52,11 +91,13 @@ class MuseLocalProvider @Inject constructor(
     override suspend fun complete(request: HybridRequest): HybridResponse? {
         if (!llama.isLoaded()) return null
         val start = System.currentTimeMillis()
+        val spec = applyChatTemplate(request.prompt)
         val output = withContext(Dispatchers.IO) {
             llama.complete(
-                prompt = request.prompt,
+                prompt = spec.text,
                 maxTokens = request.maxTokens,
                 temperature = request.temperature,
+                addSpecial = spec.addSpecial,
             )
         }
         return HybridResponse.Success(
@@ -90,5 +131,5 @@ class MuseLocalProvider @Inject constructor(
         withContext(Dispatchers.IO) { llama.unload() }
     }
 
-    fun defaultModelPath(): String = "${context.filesDir.absolutePath}/models/qwen3.8-1.5b-q4_k_m.gguf"
+    fun defaultModelPath(): String = "${context.filesDir.absolutePath}/models/${LocalModelManager.DEFAULT_MODEL_NAME}"
 }

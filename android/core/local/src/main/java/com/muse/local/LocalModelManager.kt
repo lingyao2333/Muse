@@ -73,6 +73,10 @@ class LocalModelManager @Inject constructor(
     private val _downloadState = MutableStateFlow<DownloadState>(DownloadState.Idle)
     val downloadState: StateFlow<DownloadState> = _downloadState.asStateFlow()
 
+    /** 当前解析到的模型文件名(resolveModelPath 后更新;UI 徽标显示用) */
+    private val _activeModelName = MutableStateFlow<String?>(null)
+    val activeModelName: StateFlow<String?> = _activeModelName.asStateFlow()
+
     private val selectedKey = stringPreferencesKey("selected_model_name")
 
     /** 用户在设置页选中的模型名(DataStore 持久化) */
@@ -80,8 +84,14 @@ class LocalModelManager @Inject constructor(
         context.localModelDataStore.data.map { prefs -> prefs[selectedKey] }
 
     companion object {
-        /** 官方默认模型(Sprint 44 owner 决策:TinyLlama-1.1B-Chat-v1.0 Q4_K_M ~0.7GB;三次试错:Qwen2.5/Qwen1.5 都不被 llama.cpp v0.4.0 加载,TinyLlama 走 Llama2 架构完美兼容) */
-        const val DEFAULT_MODEL_NAME = "tinyllama-1.1b-chat-v1.0.Q4_K_M.gguf"
+        /**
+         * 默认模型(Sprint 49 owner 方向:中文 instruct 模型)。
+         * Qwen2.5-1.5B-Instruct Q4_K_M ~1.1GB,中英双语。
+         * Sprint 44 "Qwen2.5 不被 llama.cpp v0.4.0 加载"结论被 Sprint 49 实测推翻
+         * (当年 native .so 根本没编出来;v0.4.0 vendor 树含 2025 特性,Qwen2 架构完美支持,
+         *  MuseLlamaRuntimeInstrumentedTest 3/3 PASS)
+         */
+        const val DEFAULT_MODEL_NAME = "qwen2.5-1.5b-instruct-q4_k_m.gguf"
         private const val MIN_MODEL_BYTES = 100_000_000L // 与 MuseApp 加载阈值一致
     }
 
@@ -101,6 +111,7 @@ class LocalModelManager @Inject constructor(
         val chosen = candidates.firstOrNull { it.name == selected }
             ?: candidates.firstOrNull { it.name == DEFAULT_MODEL_NAME }
             ?: candidates.firstOrNull()
+        _activeModelName.value = chosen?.name
         return chosen?.absolutePath
     }
 

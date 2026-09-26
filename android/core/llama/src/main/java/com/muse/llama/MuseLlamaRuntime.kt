@@ -27,6 +27,11 @@ class MuseLlamaRuntime {
     @Volatile
     private var loaded: Boolean = false
 
+    /** 已加载模型的文件名(如 qwen2.5-1.5b-instruct-q4_k_m.gguf;chat template 选择用) */
+    @Volatile
+    var modelName: String? = null
+        private set
+
     /**
      * 进程级初始化(只调一次)
      *
@@ -53,6 +58,7 @@ class MuseLlamaRuntime {
     ): Boolean = withContext(Dispatchers.IO) {
         val result = nativeLoadModel(modelPath, nCtx, nThreads)
         loaded = (result == 0)
+        if (loaded) modelName = modelPath.substringAfterLast('/')
         loaded
     }
 
@@ -68,11 +74,12 @@ class MuseLlamaRuntime {
         prompt: String,
         maxTokens: Int = 512,
         temperature: Float = 0.7f,
+        addSpecial: Boolean = true,
     ): String = withContext(Dispatchers.IO) {
         if (!loaded) {
             throw IllegalStateException("MuseLlamaRuntime: 模型未加载,请先调 loadModel()")
         }
-        nativeComplete(prompt, maxTokens, temperature)
+        nativeComplete(prompt, maxTokens, temperature, addSpecial)
     }
 
     /**
@@ -85,6 +92,7 @@ class MuseLlamaRuntime {
             nativeUnload()
         }
         loaded = false
+        modelName = null
     }
 
     /**
@@ -95,7 +103,7 @@ class MuseLlamaRuntime {
     // === JNI 桥 ===
     private external fun nativeInit()
     private external fun nativeLoadModel(modelPath: String, nCtx: Int, nThreads: Int): Int
-    private external fun nativeComplete(prompt: String, maxTokens: Int, temperature: Float): String
+    private external fun nativeComplete(prompt: String, maxTokens: Int, temperature: Float, addSpecial: Boolean): String
     private external fun nativeUnload()
 
     companion object {

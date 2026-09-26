@@ -49,8 +49,8 @@ class MuseLlamaRuntimeInstrumentedTest {
         //      (listFiles() 返 null)但可按完整路径直接打开,所以要写死文件名
         val instr = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
         val gguf = listOf(
-            "tinyllama-1.1b-chat-v1.0.Q4_K_M.gguf",
-            "qwen2.5-1.5b-instruct-q4_k_m.gguf",
+            "qwen2.5-1.5b-instruct-q4_k_m.gguf",   // Sprint 49 默认(中文 instruct)
+            "tinyllama-1.1b-chat-v1.0.Q4_K_M.gguf", // Sprint 44-48 验证用(Llama2)
         ).map { File("/data/local/tmp/$it") }.firstOrNull { it.isFile }
             ?: instr.context.getExternalFilesDir(null)?.listFiles()?.firstOrNull { it.name.endsWith(".gguf") }
         if (gguf == null) {
@@ -116,5 +116,33 @@ class MuseLlamaRuntimeInstrumentedTest {
             println("[TEST] [$idx] prompt='$p' output='$out'")
             assertFalse("complete() must not return empty for '$p'", out.isEmpty())
         }
+    }
+
+    @Test
+    fun test4_chatml_template_reply_quality() = runBlocking {
+        runtime.loadModel(modelPath, nCtx = 2048, nThreads = 4)
+        assertTrue(runtime.isLoaded())
+
+        // Sprint 49:为 Qwen2.5 找可行 ChatML 变体(v0.4.0 add_special 对 qwen2 的行为待定)
+        val sys = "你是 Muse(灵犀),一个诚实、有帮助的本地 AI 伙伴。" +
+            "始终用与用户相同的语言回答;每条回复代表 Muse 而非真人。"
+        val user = "Hello! Please introduce yourself in Chinese in one sentence."
+        val std = "<|im_start|>system\n$sys<|im_end|>\n<|im_start|>user\n$user<|im_end|>\n<|im_start|>assistant\n"
+        val variants = listOf(
+            "std-nospecial" to Pair(std, false),
+            "std-addspecial" to Pair(std, true),
+            "no-sys-nospecial" to Pair("<|im_start|>user\n$user<|im_end|>\n<|im_start|>assistant\n", false),
+        )
+        for ((tag, pair) in variants) {
+            val (prompt, addSpecial) = pair
+            val out = runtime.complete(prompt, maxTokens = 96, temperature = 0.7f, addSpecial = addSpecial)
+            println("[TEST] chatml[$tag] output='$out' (len=${out.length})")
+        }
+        // 生产模板走 addSpecial=false,应包含中文(用户要求用中文回答)
+        val out = runtime.complete(std, maxTokens = 96, temperature = 0.7f, addSpecial = false)
+        assertTrue(
+            "chatml reply should contain Chinese chars (got '$out')",
+            out.any { it.code in 0x4E00..0x9FFF },
+        )
     }
 }

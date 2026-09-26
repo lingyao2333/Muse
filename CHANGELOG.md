@@ -6,6 +6,44 @@
 
 ## [Unreleased]
 
+### 🎯 Sprint 49 — 乱码总根因修复(context params memset 清零)+ 默认模型切 Qwen2.5 + chat template(2026-09-25/26)
+
+**核心成果**:端侧推理首次产出**连贯中文回复**。模拟器实测:
+```
+[TEST] chatml[std-nospecial] output='您好！我是灵犀，一个本地AI伙伴，旨在用与您相同的语言回答您的问题。'
+```
+Sprint 48 修复崩溃后,所有模型(TinyLlama/Qwen2.5)所有输出仍为乱码。本轮排查(排除法:mmap/无 mmap、zen4/haswell/sse42 variant、4 线程/单线程、SHA256 校验模型文件、host 官方二进制基线对照)最终定位总根因:
+
+**`muse_llama_jni.cpp` nativeLoadModel 用 `memset(&ctxParams, 0, sizeof(ctxParams))` 构造 context params** —— 把 `llama_context_default_params()` 的关键默认值全部清零:
+- **`yarn_ext_factor` = 0(应为 -1)** → 强制启用 YaRN 位置缩放且 factor=0 → **位置编码全坏** → 任何模型、任何 prompt 确定性乱码(总根因)
+- `n_ubatch = 0`(应 512)、`n_seq_max = 0`(应 1)、`type_k/v = 0/F32`(应 F16)等一连串错误
+
+Sprint 44 注释 "v0.4.0 无 default factory" 是错的 —— `llama_context_default_params()` 一直存在(llama.h:474)。修复 = 用 default factory 再覆盖 n_ctx/n_threads/n_batch。
+
+**验证链**(三层对照):
+1. host 编译同 vendor 源码 + JNI 同构调用:memset 版输出 `.com.php`(乱码),factory 版输出 `Hello! How can I assist you today?`(官方预编译 b11193 基线同输出)
+2. 模拟器仪器测试 4/4 PASS,含新增 `test4_chatml_template_reply_quality`(断言回复含中文)
+3. ChatML system prompt 身份/语言约束被模型遵守("我是灵犀…与您相同的语言")
+
+**其它改动**:
+1. **默认模型切 Qwen2.5-1.5B-Instruct**(`LocalModelManager.DEFAULT_MODEL_NAME`,1.1GB Q4_K_M 中英双语)—— **Sprint 44 "Qwen2.5 不被 v0.4.0 加载"结论被推翻**(当年 native .so 根本没编出来;本 sprint 仪器测试 3/3 PASS 实证)。Qwen 文件 SHA256 与官方一致
+2. **chat template**(`MuseLocalProvider.applyChatTemplate`):Qwen→ChatML、TinyLlama→Llama2 [INST]、MiniCPM→<用户> 标记;Qwen/MiniCPM 路径 `addSpecial=false`(配合修复后其实均可,保守保留)
+3. **模型徽标动态化**:ChatScreen 硬编码 "Qwen3.8-27B · 本地" → ChatViewModel 注入 LocalModelManager.activeModelName(实测显示 "qwen2.5-1.5b · 本地")
+4. **JNI 加固**:`NewStringUTF` → 手工 UTF-8→UTF-16 转换(4 字节 UTF-8/emoji 会让 ART abort 整个进程,实测 SIGABRT "input is not valid Modified UTF-8")
+5. **调试旋钮**(`setprop`):`debug.muse.cpu_variant`(强制 variant)/`debug.muse.load_mode`(none|mmap|mlock)/`debug.muse.n_threads`
+
+**发现但未修的缺陷**(Sprint 50+):
+1. **备份页导航震荡**:备份完成后导航到 chat,5-10 秒后被顶回备份页,且按钮进入 "✓ 已备份,进入 Muse" 禁用态(`enabled` 含 `!backupCompleted`)→ 用户被困死,每次登录重新生成全新助记词;备份完成态不持久
+2. MuseCloud `/api/v1/chat/completions` 仍 404(云端 Tier 3 不通)
+3. 登录态/导航不持久
+
+**Pitfall 固化**:
+- ① **llama_context_params 绝不能 memset 清零构造** —— 必须用 default factory 再覆盖;清零把 yarn_ext_factor 0/-1 语义反转,位置编码静默全坏(不崩溃、不报错、纯确定性乱码)
+- ② **NewStringUTF 遇 4 字节 UTF-8 直接 SIGABRT** —— JNI 返回模型生成文本必须手工转 UTF-16
+- ③ host 上用官方预编译二进制做基线对照 + vendor 源码 host 编译复现,是切分"源码 vs 构建 vs 设备"问题的最短路径
+- ④ emulator 冷启动会丢 adb reverse(setprop 也复位),e2e 前要重设
+- ⑤ emulator 内存 2.5GB:1.1GB 模型 + LOAD_MODE_NONE 全量读入会 swap 风暴挂死(kswapd 1000%+),NONE 只适合 ≤700MB 模型
+
 ### 🚑 Sprint 48 — chat 端到端真跑通:4 个 native 崩溃修复 + CPU variant 评分机制(2026-09-25)
 
 **核心结论**:Sprint 47 的 "emulator 真后端 UI 端到端闭环" 被实测**推翻** —— chat UI 从未真正生成过 token。Sprint 47 记录的 "context 0/4096 → 6/4096(生成 6 token)" 实为 `ChatScreen.kt:448` 的**输入字符计数器**(`${input.length} / 4096`),"Hello" = 6 个字符。真实情况:点发送后 `nativeComplete` 直接 SIGSEGV 崩溃。

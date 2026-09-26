@@ -146,7 +146,7 @@ class MuseApp : Application() {
                     Log.w(
                         TAG,
                         "⚠ No usable GGUF model in ${filesDir.absolutePath}/models/ — push one, e.g.:\n" +
-                            "  adb push tinyllama-1.1b-chat-v1.0.Q4_K_M.gguf ${filesDir.absolutePath}/models/  # ~0.7GB Q4_K_M(从 hf-mirror.com/TheBloke/TinyLlama-1.1B-Chat-v1.0-GGUF 下载)\n" +
+                            "  adb push qwen2.5-1.5b-instruct-q4_k_m.gguf ${filesDir.absolutePath}/models/  # ~1.1GB Q4_K_M 中英双语(Sprint 49 默认;从 hf-mirror.com/Qwen/Qwen2.5-1.5B-Instruct-GGUF 下载)\n" +
                             "(也可在 Settings → AI 模型 管理页导入/下载)"
                     )
                 }

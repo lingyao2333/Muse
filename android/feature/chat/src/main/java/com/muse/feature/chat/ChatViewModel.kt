@@ -51,10 +51,21 @@ class ChatViewModel @Inject constructor(
     private val inferenceRouter: InferenceRouter,
     private val keyProvider: DatabaseKeyProvider,
     private val biometricGate: BiometricGate,
+    localModelManager: com.muse.local.LocalModelManager,
 ) : ViewModel() {
 
     // ---- Persona 状态 ----
     val personaState: StateFlow<PersonaState> = personaEngine.observe()
+
+    // ---- 输入栏模型徽标(Sprint 49:读实际解析到的模型,替代硬编码 "Qwen3.8-27B") ----
+    val modelChip: StateFlow<String> = localModelManager.activeModelName
+        .map { name ->
+            name?.removeSuffix(".gguf")
+                ?.replace(Regex("[-_]q4[_k]*_?m$", RegexOption.IGNORE_CASE), "")
+                ?.replace(Regex("[-_]instruct$", RegexOption.IGNORE_CASE), "")
+                ?: "本地模型"
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), "本地模型")
 
     // ---- 当前活跃 session id ----
     private val _currentSessionId = MutableStateFlow<String?>(null)

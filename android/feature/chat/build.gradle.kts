@@ -29,6 +29,7 @@ dependencies {
     implementation(project(":core:persona"))
     implementation(project(":core:memory"))
     implementation(project(":core:inference"))
+    implementation(project(":core:local")) // Sprint 49: chat 底部模型徽标读 activeModelName
     implementation(project(":core:hongyuan"))
     implementation(project(":core:designsystem"))
 
