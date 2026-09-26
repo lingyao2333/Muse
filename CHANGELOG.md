@@ -25,7 +25,20 @@
 **Pitfall 固化**:
 - ① **Compose 界面的 tap 坐标必须用 uiautomator dump 的 a11y 树核对** —— 发送按钮在 IME 打开时实际位于 (996,1490),目测的 (995,1583) 差 93px 全部落空;a11y 树中 content-desc="发送" 的节点即真实位置
 - ② **chat 为返回栈根时,BACK/ESC 会直接退到 launcher**(不是只收键盘)—— 输入后收键盘要用点击输入框外区域等方式,或直接在 IME 打开状态下点发送
-- ③ emulator 冷启动的 Google 系首启引导(Photos/Camera/Bubbles)会连片抢前台,`pm disable-user` 是干净解法
+- ③ emulator 冷启动的 Google 系首启引导(Photos/Camera/Bubbles)会连片抢前台,`pm disable-user` 逐个禁用后恢复
+
+**多轮消息质量实测**(6 条消息,0 崩溃,每条 10-30s,EOG 均正常落在 <|im_end|>):
+
+| # | 提问 | 回复 | 评价 |
+|---|---|---|---|
+| 1 | Hello! Please introduce yourself in Chinese… | 您好，我是灵犀，一个诚实、有帮助的本地 AI 伙伴。 | ✅ 优秀,身份+语言正确 |
+| 2 | (输入空格截断只剩 "ni") | 你好！我是灵犀，一个诚实、有帮助的本地 AI 伙伴。 | ✅ 合理问候回应 |
+| 3 | What is the capital of China? …just the City name. | Beijing | ✅ 事实正确 + 严格遵守"只答城市名"(gen 2 即 EOG) |
+| 4 | What is 15 plus 27? …just the number. | 由 AI 生成 / 15 + 27 = 42 | ✅ 数学正确;模型主动复述了 system prompt 的合规水印规则 5 |
+| 5 | Do you remember what math question I just asked?… | 由 AI 生成 / 由 AI 生成 | ❌ 记忆回溯弱:小模型对 key=value 记忆注入格式利用差,复读水印 |
+| 6 | Translate Good morning into Chinese. …only the translation. | 早上好! | ✅ 翻译正确 + 简洁 |
+
+**质量发现**:① 合规规则 5 要求"回复带由 AI 生成标识",模型会把它写进正文导致与 UI 徽标重复 —— 建议把该规则从 prompt 移除(UI 已负责);② FastPathBackend 记忆注入格式(`key = 输入 → 回复` + salience 数值)对 1.5B 小模型的回溯利用不友好,值得改成对话体摘要;③ prompt 随记忆回写增长(236→456 token),距截断预算 1528 尚有余量
 
 ### 🎯 Sprint 49 — 乱码总根因修复(context params memset 清零)+ 默认模型切 Qwen2.5 + chat template(2026-09-25/26)
 
