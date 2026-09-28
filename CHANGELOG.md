@@ -6,6 +6,18 @@
 
 ## [Unreleased]
 
+### 🎨 Sprint 54 — 新圆形品牌 LOGO 全量替换 + InferenceStatusScreen 接线(owner 反馈)(2026-09-28)
+
+**owner 反馈**:`logo/灵犀/灵犀1080.png` 才是 Muse 的圆形 LOGO(旧 `1080-透明.png` 线条稿作废);另有鸿元圆形 LOGO(`鸿元1080.png`)一并落位。
+
+1. **品牌资产源切换**:新源为**完整圆形 LOGO**(自带深紫夜空背景、四角透明),旧"透明 figure 抠图 + 渐变底合成"管线作废。`regenerate_launcher_icons.py` 重写(方形图标 = 源图放大至对角线尺寸中心裁切作背景 + 圆形铺满,角部颜色与圆边同源无缝);`generate_inapp_logo.py` 改直读新源;`generate_launcher_simplified.py` 废止(新 LOGO 自带背景,无需简化合成)
+2. **launcher 图标全量重生成**:5 densities × square/round(composite + legacy 共 20 PNG),bitmap XML wrapper 方案不变(绕开 Android 14 themed icon 渲染坑);清理 `mipmap-anydpi-v26` 死资源(ic_launcher_background/foreground.png)
+3. **in-app LOGO**:LoginScreen 品牌 80dp 圆框改 LOGO 铺满(去渐变底、保留 neonGlow);designsystem 新增 `ic_hongyuan_logo.png`
+4. **鸿元 LOGO 落位**:InferenceStatusScreen "鸿元基座 SDK" 卡 40dp 圆标;GrandSource README 顶部嵌入(`docs/hongyuan-logo.png`);Muse README 顶部嵌入(`docs/muse-logo.png`)
+5. **InferenceStatusScreen 孤儿屏接线**(原定义后无任何路由):设置页"基座 SDK"行 clickable → `inference_status` 路由(SettingsNav 传参 + MuseNavGraph 注册 destination + onBack popBackStack)
+
+**e2e 实测(emulator-5554)**:launcher dock 新 LOGO 渲染正常(无 themed icon 兼容问题)✅;注册 muse0928@muse.test(MuseCloud register 201 via host 代理)→ 登录页新 LOGO ✅;设置 → 基座 SDK → 推理页鸿元 LOGO ✅(Provider:Cache 可用 / Local 未加载 / Remote 可用)。
+
 ### 🧩 Sprint 53 — 设置页改进:RSI 调度改开关 + AI 模型页本地/云端分区(owner 反馈)(2026-09-26)
 
 **owner 反馈**:① RSI 调度"应该是是否开启"而非"立即触发";② AI 模型页应区分本地模型与云端模型。

@@ -1,3 +1,5 @@
+<p align="center"><img src="docs/muse-logo.png" width="120" alt="灵犀 LOGO"/></p>
+
 # 灵犀 (Muse) - 个人智慧伴侣
 
 ## 核心理念

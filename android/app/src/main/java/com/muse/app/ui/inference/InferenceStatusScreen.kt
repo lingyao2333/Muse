@@ -13,6 +13,7 @@
 
 package com.muse.app.ui.inference
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -22,6 +23,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Error
@@ -41,6 +43,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.muse.inference.DispatcherStatus
@@ -79,7 +84,19 @@ fun InferenceStatusScreen(
                 ),
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
-                    Text("鸿元基座 SDK", style = MaterialTheme.typography.titleMedium)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        // 鸿元 LOGO(2026-09-28 完整圆形版)
+                        Image(
+                            painter = painterResource(com.muse.designsystem.R.drawable.ic_hongyuan_logo),
+                            contentDescription = null,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .size(40.dp)
+                                .clip(CircleShape),
+                        )
+                        Spacer(Modifier.size(12.dp))
+                        Text("鸿元基座 SDK", style = MaterialTheme.typography.titleMedium)
+                    }
                     Spacer(Modifier.height(8.dp))
                     Text("版本:v45.2 (2026-08-31)", style = MaterialTheme.typography.bodyMedium)
                     Text("完整性校验:✅ 0(可信)", style = MaterialTheme.typography.bodyMedium)

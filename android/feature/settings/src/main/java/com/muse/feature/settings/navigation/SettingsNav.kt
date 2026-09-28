@@ -39,6 +39,8 @@ fun NavGraphBuilder.settingsScreen(
             onNavigateToSelfReflection = { navController.navigate("self_reflection") },
             // Sprint 41: AI 模型设置(本地模型 + 远程配置)
             onNavigateToModelSettings = { navController.navigate("model_settings") },
+            // 2026-09-28: 鸿元基座推理状态页(destination 在 :app MuseNavGraph 注册)
+            onNavigateToInferenceStatus = { navController.navigate("inference_status") },
         )
     }
     composable("login") {

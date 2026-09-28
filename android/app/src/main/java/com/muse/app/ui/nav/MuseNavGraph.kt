@@ -40,6 +40,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.muse.crypto.AuthSessionStore
+import com.muse.app.ui.inference.InferenceStatusScreen
 import com.muse.feature.chat.navigation.chatScreen
 import com.muse.feature.contact.navigation.contactScreen
 import com.muse.feature.onboarding.navigation.onboardingScreen
@@ -194,10 +195,14 @@ fun MuseNavGraph(
                             inclusive = false
                             saveState = false
                         }
-                        launchSingleTop = true
+                            launchSingleTop = true
                     }
                 },
             )
+            // 2026-09-28: 鸿元基座推理状态页(设置 → "基座 SDK"行进入)
+            composable("inference_status") {
+                InferenceStatusScreen(onBack = { navController.popBackStack() })
+            }
         }
     }
 }

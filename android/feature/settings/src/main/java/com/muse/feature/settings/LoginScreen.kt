@@ -178,21 +178,11 @@ fun LoginScreen(
                 .padding(horizontal = 24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            // 灵犀 logo(80dp)— 用真实品牌 PNG 替代 SmartToy placeholder
-            // (灵犀 logo = 人形 + 第三只眼 + 神经连接,品牌色紫青渐变)
+            // 灵犀 logo(80dp)— 2026-09-28 完整圆形 LOGO(自带深紫夜空背景),铺满圆框
             Box(
                 modifier = Modifier
                     .size(80.dp)
                     .clip(CircleShape)
-                    .background(
-                        Brush.linearGradient(
-                            listOf(
-                                MaterialTheme.colorScheme.primary,
-                                MaterialTheme.colorScheme.tertiary,
-                                MaterialTheme.colorScheme.secondary,
-                            ),
-                        ),
-                    )
                     .neonGlow(
                         color = MaterialTheme.colorScheme.primary,
                         cornerRadius = 40.dp,
@@ -203,8 +193,8 @@ fun LoginScreen(
                 Image(
                     painter = painterResource(com.muse.designsystem.R.drawable.ic_muse_logo_foreground),
                     contentDescription = null,
-                    contentScale = ContentScale.Fit,
-                    modifier = Modifier.size(60.dp),
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.size(80.dp),
                 )
             }
             Spacer(Modifier.height(14.dp))

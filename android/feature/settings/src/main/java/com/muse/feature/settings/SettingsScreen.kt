@@ -13,6 +13,7 @@ package com.muse.feature.settings
 
 import android.widget.Toast
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -57,6 +58,8 @@ fun SettingsScreen(
     onNavigateToSelfReflection: () -> Unit = {},
     // Sprint 41: AI 模型设置
     onNavigateToModelSettings: () -> Unit = {},
+    // 2026-09-28: 鸿元基座推理状态页("基座 SDK"行进入)
+    onNavigateToInferenceStatus: () -> Unit = {},
 ) {
     val sdkVersion by viewModel.sdkVersion.collectAsState()
     val activePersona by viewModel.activePersona.collectAsState()
@@ -118,6 +121,7 @@ fun SettingsScreen(
                         label = "基座 SDK",
                         value = sdkVersion?.let { "v$it" } ?: "加载中…",
                         showDivider = true,
+                        modifier = Modifier.clickable { onNavigateToInferenceStatus() },
                     )
                     MuseSettingRow(
                         label = "当前激活人格",
