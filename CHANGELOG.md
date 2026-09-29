@@ -25,6 +25,16 @@
 
 **隐私叙事(最终版)**:cache(零延迟)→ 端侧 distill → 云端主力大模型(BYO 直连);云端档默认关闭 opt-in,PRIVATE 人格永不参与(槽位序 + provider 双层防御);key 仅存本机 Keystore,流量不经中间方。
 
+### 🎨 Sprint 57.1 — 修 launcher 图标白盘方块:bitmap wrapper 回归标准 adaptive-icon(owner 反馈)(2026-09-29)
+
+**owner 反馈**:"说好的圆形呢" —— dock 图标渲染为 白色圆盘 + 缩小的方形 tile + 启动器描边环。
+
+**根因**:Sprint 54 沿用 Sprint 22 的 `<bitmap>` wrapper 方案。Pixel 启动器对 bitmap 型 adaptive-icon 的渲染 = 位图缩进安全区(~66%)并垫白色圆盘 → 圆形 LOGO 只剩中心小方块。
+
+**修复**(`regenerate_launcher_icons.py` 重写):回归标准 adaptive-icon 双层 —— `background` = 源图放大√2中心裁切(全出血夜空,角部与圆边同源无缝);`foreground` = 圆形 LOGO 直径 70% 画布(恰好铺满 72dp 可见圆);**不用 `<monochrome>`**(避开 Sprint 22 themed icon 兼容坑)。legacy 全出血 PNG 保留作 API<26 回退。
+
+**e2e**:emulator dock 实测圆形 LOGO 铺满 ✅(`launcher-check.png`)。
+
 ### 🔄 Sprint 56 — 修回复复读:采样链反复读双保险 + tinyllama Zephyr 模板(owner 反馈)(2026-09-29)
 
 **owner 反馈**:Sprint 55 e2e 出现重复回复("12 + 34 是 46" ×30 + `<<SYS>>` 泄漏)。

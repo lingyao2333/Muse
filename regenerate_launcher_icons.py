@@ -3,21 +3,24 @@
 regenerate_launcher_icons.py — Muse launcher icons 全量生成
 
 源文件:E:\\mm-project\\ai-project\\logo\\灵犀\\灵犀1080.png
-(2026-09-28 起为完整圆形 LOGO:自带深紫夜空圆形背景、四角透明、圆形铺满画布,
-不再需要旧管线的"透明 figure 抠图 + 渐变底合成")
+(完整圆形 LOGO:自带深紫夜空圆形背景、四角透明)
 
-方案仍走 composite PNG + bitmap XML wrapper(绕开 Android 14 Pixel launcher
-adaptive-icon themed 兼容渲染问题,见 CHANGELOG Sprint 46+):
+2026-09-29 修正:Sprint 54 的 bitmap XML wrapper 在 Pixel 启动器上被渲染为
+"白色圆盘 + 缩小的方形位图"(启动器把 bitmap adaptive-icon 缩进安全区并垫白底)
+→ 用户投诉"说好的圆形呢"。本版回归标准 adaptive-icon 双层:
 
-- 方形图标:背景用源图放大到对角线尺寸后中心裁切(角部颜色与圆边无缝衔接),
-  圆形 LOGO 铺满画布
-- 圆形图标:源图直接缩放到目标尺寸(四角保持透明)
-- bitmap XML wrapper 不变(ic_launcher.xml / ic_launcher_round.xml)
+- mipmap-anydpi-v26/ic_launcher{,_round}.xml = <adaptive-icon>
+    background = ic_launcher_background(源图放大√2中心裁切,全出血夜空)
+    foreground = ic_launcher_foreground(圆形 LOGO 直径 70% 画布,透明画布)
+    (不用 <monochrome> —— Sprint 22 实测 Pixel themed icon 兼容路径异常)
+- 可见掩码是 108dp 画布中心 72dp 圆:前景直径取画布 70% ≈ 75.6dp,恰好铺满
+  可见圆(logo 边缘夜空与背景同源,无接缝)
+- API<26 回退:ic_launcher.png / ic_launcher_round.png / composite 保留不变
 
 输出:
-- mipmap-{m,h,x,xx,xxx}hdpi/ic_launcher{,_round,_composite,_composite_round}.png (5 尺寸 × 4)
-- mipmap-anydpi-v26/ic_launcher{,_round}.xml — bitmap wrapper(内容不变,重写)
-- 清理 mipmap-anydpi-v26/ic_launcher_{background,foreground}.png(旧 adaptive-icon 死资源)
+- mipmap-{m,h,x,xx,xxx}hdpi/ic_launcher{,_round,_composite,_composite_round}.png
+- mipmap-{m,h,x,xx,xxx}hdpi/ic_launcher_{background,foreground}.png(adaptive 层)
+- mipmap-anydpi-v26/ic_launcher{,_round}.xml — adaptive-icon XML
 - core/designsystem/src/main/res/drawable/ic_muse_logo_foreground.png + muse_logo_*.png(in-app)
 """
 
@@ -30,7 +33,7 @@ RES_DRAWABLE_DIR = Path(
     r"E:\mm-project\ai-project\Muse\android\core\designsystem\src\main\res\drawable"
 )
 
-# 各 density 下 launcher 图标尺寸
+# 各 density 下 launcher 图标尺寸(legacy 全出血方形/圆形)
 LAUNCHER_SIZES = {
     "mipmap-mdpi": 48,
     "mipmap-hdpi": 72,
@@ -39,7 +42,17 @@ LAUNCHER_SIZES = {
     "mipmap-xxxhdpi": 192,
 }
 
-SQRT2 = 1.4143  # 圆形直径需覆盖正方形对角线
+# adaptive-icon 层尺寸:108dp 画布 × density(可见掩码 = 中心 72dp 圆)
+ADAPTIVE_SIZES = {
+    "mipmap-mdpi": 108,
+    "mipmap-hdpi": 162,
+    "mipmap-xhdpi": 216,
+    "mipmap-xxhdpi": 324,
+    "mipmap-xxxhdpi": 432,
+}
+
+SQRT2 = 1.4143   # 圆形直径需覆盖正方形对角线
+FG_RATIO = 0.70  # 前景圆形 LOGO 直径 / adaptive 画布(铺满 72dp 可见圆)
 
 
 def circle_full(source: Image.Image, size: int) -> Image.Image:
@@ -67,12 +80,25 @@ def make_round(source: Image.Image, size: int) -> Image.Image:
     return circle_full(source, size)
 
 
-def write_bitmap_xml(out_dir: Path, name: str, src: str):
+def make_adaptive_layers(source: Image.Image, canvas: int) -> tuple:
+    """adaptive-icon 双层:背景全出血夜空 + 前景圆形 LOGO(直径 70% 画布)"""
+    bg = cover_bg(source, canvas).convert("RGBA")
+    fg_d = int(round(canvas * FG_RATIO))
+    fg = Image.new("RGBA", (canvas, canvas), (0, 0, 0, 0))
+    logo = circle_full(source, fg_d)
+    off = (canvas - fg_d) // 2
+    fg.alpha_composite(logo, (off, off))
+    return bg, fg
+
+
+def write_adaptive_xml(out_dir: Path, name: str):
     xml_path = out_dir / "mipmap-anydpi-v26" / name
     xml_path.write_text(
         '<?xml version="1.0" encoding="utf-8"?>\n'
-        '<bitmap xmlns:android="http://schemas.android.com/apk/res/android"\n'
-        f'    android:src="@mipmap/{src}" />\n',
+        '<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">\n'
+        '    <background android:drawable="@mipmap/ic_launcher_background"/>\n'
+        '    <foreground android:drawable="@mipmap/ic_launcher_foreground"/>\n'
+        '</adaptive-icon>\n',
         encoding="utf-8",
     )
     print(f"✓ {xml_path}")
@@ -83,31 +109,29 @@ def main():
     source = Image.open(SOURCE_PNG).convert("RGBA")
     print(f"Source size: {source.size} mode: {source.mode}")
 
-    # 1. Launcher PNG(5 densities × square + round)
+    # 1. Legacy PNG(5 densities × square + round;API<26 回退)
     for dir_name, size in LAUNCHER_SIZES.items():
         d = RES_MIPMAP_DIR / dir_name
         d.mkdir(parents=True, exist_ok=True)
-        sq = make_square(source, size)
-        sq.save(d / "ic_launcher_composite.png", optimize=True)
-        sq.save(d / "ic_launcher.png", optimize=True)
-        rd = make_round(source, size)
-        rd.save(d / "ic_launcher_composite_round.png", optimize=True)
-        rd.save(d / "ic_launcher_round.png", optimize=True)
+        make_square(source, size).save(d / "ic_launcher_composite.png", optimize=True)
+        make_square(source, size).save(d / "ic_launcher.png", optimize=True)
+        make_round(source, size).save(d / "ic_launcher_composite_round.png", optimize=True)
+        make_round(source, size).save(d / "ic_launcher_round.png", optimize=True)
         print(f"✓ {d}/ic_launcher{{,_round,_composite,_composite_round}}.png ({size}x{size})")
 
-    # 2. Bitmap XML wrapper(绕开 adaptive-icon 渲染问题)
-    write_bitmap_xml(RES_MIPMAP_DIR, "ic_launcher.xml", "ic_launcher_composite")
-    write_bitmap_xml(RES_MIPMAP_DIR, "ic_launcher_round.xml", "ic_launcher_composite_round")
+    # 2. adaptive-icon 双层(2026-09-29:取代 bitmap wrapper 修复 Pixel 白盘方块)
+    for dir_name, canvas in ADAPTIVE_SIZES.items():
+        d = RES_MIPMAP_DIR / dir_name
+        d.mkdir(parents=True, exist_ok=True)
+        bg, fg = make_adaptive_layers(source, canvas)
+        bg.save(d / "ic_launcher_background.png", optimize=True)
+        fg.save(d / "ic_launcher_foreground.png", optimize=True)
+        print(f"✓ {d}/ic_launcher_{{background,foreground}}.png ({canvas}x{canvas})")
 
-    # 3. 清理旧 adaptive-icon 死资源(bitmap wrapper 方案下不再被引用)
-    for stale in ("ic_launcher_background.png", "ic_launcher_foreground.png"):
-        p = RES_MIPMAP_DIR / "mipmap-anydpi-v26" / stale
-        if p.exists():
-            p.unlink()
-            print(f"✗ removed {p}")
+    write_adaptive_xml(RES_MIPMAP_DIR, "ic_launcher.xml")
+    write_adaptive_xml(RES_MIPMAP_DIR, "ic_launcher_round.xml")
 
-    # 4. In-app logo(designsystem drawable,登录页等)
-    #    新 LOGO 自带圆形背景,直接整图缩放
+    # 3. In-app logo(designsystem drawable,登录页等)
     inapp_sizes = {
         "ic_muse_logo_foreground.png": 432,
         "muse_logo_mdpi.png": 144,
@@ -121,7 +145,7 @@ def main():
         circle_full(source, sz).save(p, optimize=True)
         print(f"✓ {p} ({sz}x{sz})")
 
-    print("\n✅ Muse launcher icons regenerated (full circular logo + bitmap XML wrapper)")
+    print("\n✅ Muse launcher icons regenerated (adaptive bg/fg layers + legacy fallback)")
 
 
 if __name__ == "__main__":
