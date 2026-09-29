@@ -1,7 +1,13 @@
 # Inference Routing(推理路由)— 领域知识
 
-> **受众**:`inference-expert` rein + 涉及 fast/orchestration/cloud 三路路由的开发者
+> **受众**:`inference-expert` rein + 涉及 fast/orchestration 路由的开发者
 > **范围**:灵犀推理路由决策矩阵、运行时选型、性能基线
+
+> ⚠️ **2026-09-29 重大变更:云端路径(cloud_path)整体退役**
+> owner 决策:MuseCloud 不再绑定/转发 LLM,Muse 推理全走端侧。
+> `:core:remote` 模块 / MuseRemoteProvider / CloudPathBackend / CLOUD_PATH 枚举 /
+> 设置页"允许云端参与调度"开关全部删除;降级链 FAST → ORCHESTRATION → 抛异常。
+> 下文 §1/§2 中 cloud_path 相关行保留为历史决策记录,当前实现已不含该路径。
 
 ---
 
@@ -9,10 +15,10 @@
 
 ```
 输入 → 意图/复杂度粗判
- ├─ 快速路径(fast_path): 本地 llama.cpp(Phi-3-mini 级,Qwen2.5-7B 视内存)
+ ├─ 快速路径(fast_path): 本地 llama.cpp(Qwen2.5-1.5B-Instruct 起步)
  ├─ 编排路径(orchestration_path): 鸿元 AgentRun(工具调用/多步规划/记忆读写)
- └─ 云端路径(cloud_path): 用户显式配置的第三方 API(默认关,Metering 记账)
-规则: 断网全本地可用;PRIVATE 人格禁用云端路径
+ └─ 云端路径(cloud_path): 【2026-09-29 退役】MuseCloud 转发方案作废,不实现
+规则: 断网全本地可用;PRIVATE 人格只走端侧(结构性保证:应用内无推理 HTTP 通道)
 ```
 
 ---

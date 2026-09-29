@@ -179,7 +179,6 @@ dependencies {
     implementation(project(":core:inference"))
     implementation(project(":core:llama"))     // Phase F: llama.cpp native
     implementation(project(":core:local"))     // Phase F: MuseLocalProvider
-    implementation(project(":core:remote"))    // Sprint 41: ApiKeyStore / PrivacySettingsStore / MuseRemoteProvider
 
     // 特性模块(Phase D 实装)
     implementation(project(":feature:chat"))

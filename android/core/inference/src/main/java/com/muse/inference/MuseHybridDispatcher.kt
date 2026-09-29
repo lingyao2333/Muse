@@ -16,19 +16,17 @@
 //      fast_path / orchestration / cloud 三路降级由 Muse `InferenceRouter.fallback()`
 //      管理,不在鸿元 dispatcher 层。
 //
-//   3. **MuseCacheProvider / MuseLocalProvider / MuseRemoteProvider 是 Muse 端业务**:
-//      cache 用 Room MemoryItem Top-K、local 用 MuseLocalProvider(未来 llama.cpp)、
-//      remote 用 MuseCloud HTTP — 都是 Muse 业务逻辑,无法直接暴露给鸿元 Go-side dispatcher。
+//   3. **MuseCacheProvider / MuseLocalProvider 是 Muse 端业务**:
+//      cache 用 Room MemoryItem Top-K、local 用 MuseLocalProvider(llama.cpp)
+//      — 都是 Muse 业务逻辑,无法直接暴露给鸿元 Go-side dispatcher。
 //
 // 因此本类保持 Muse 自实现,与 GAP-1 C-ABI(在 `HongyuanV45Native.kt` 中保留声明
 // 以满足黄金契约面 70 export 完整,但 Muse 端**不实际调用**)。
 //
-// 调度模式(对齐鸿元 HybridMode 0-4):
-//   Auto(0):     cache → local → remote(默认智能降级)
-//   Online(1):   cache → remote only(强制云端)
-//   Offline(2):  cache → local only(强制本地,禁云)
-//   OfflineFirst(3): local → remote(本地优先,降级 cache → remote)
-//   OnlineFirst(4): remote → local(云端优先,降级 cache → local)
+// 2026-09-29 决策:云端推理档整体退役(MuseCloud 不再绑定/转发 LLM),
+// remote provider(:core:remote / MuseRemoteProvider)删除。dispatcher 只剩
+// cache → local 两 provider,推理全走端侧。HybridMode 枚举保留对齐鸿元
+// `sdkshared/hybrid.go` 协议值,但各模式在纯本地 dispatcher 下行为一致。
 //
 // 详细 SOP 见 docs/Muse-鸿元-双向联调-CABI-SOP.md §3.3。
 
@@ -39,7 +37,6 @@ import com.muse.local.MuseLocalProvider
 import com.muse.protocol.HybridResponse
 import com.muse.protocol.hongyuan.HongyuanHybridProvider
 import com.muse.protocol.hongyuan.HybridRequest
-import com.muse.remote.MuseRemoteProvider
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.flow.Flow
@@ -48,22 +45,15 @@ import kotlinx.coroutines.flow.flow
 /**
  * Muse 端 HybridDispatcher
  *
- * 持有三个 provider + HybridMode 调度逻辑
+ * 持有两个 provider(cache / local)+ HybridMode 调度逻辑
  *
  * 短期:Muse 内部调度(本类)
  * 长期:等鸿元 GAP-1 上线 → 改注入到鸿元 SDK HybridDispatcher,本类变成薄壳
- *
- * Sprint 42 GAP-1: MuseHybridDispatcher 注入三个具体 provider(MuseCacheProvider/
- * MuseLocalProvider/MuseRemoteProvider),dispatcher 按 HybridMode 决定 provider
- * 顺序 + 降级链。MuseRemoteProvider 已在 Sprint 41 BYO 重写,PrivacyHint
- * 铁律(PRIVATE 永远只走本地)由 FastPathBackend 拼 HybridRequest.isPrivate 时
- * 强制 dispatcher 走 OFFLINE 模式短路。
  */
 @Singleton
 class MuseHybridDispatcher @Inject constructor(
     private val cacheProvider: MuseCacheProvider,
     private val localProvider: MuseLocalProvider,
-    private val remoteProvider: MuseRemoteProvider,
 ) {
     /**
      * 同步调度入口
@@ -106,16 +96,12 @@ class MuseHybridDispatcher @Inject constructor(
     }
 
     /**
-     * 根据 HybridMode 决定 provider 顺序
+     * provider 顺序(云端档退役后 cache → local 是唯一链路;
+     * [mode] 保留协议对齐,不再产生路由差异)
      */
-    private fun providerOrder(mode: Int): List<HongyuanHybridProvider> = when (mode) {
-        HybridMode.AUTO.value -> listOf(cacheProvider, localProvider, remoteProvider)
-        HybridMode.ONLINE.value -> listOf(cacheProvider, remoteProvider)
-        HybridMode.OFFLINE.value -> listOf(cacheProvider, localProvider)
-        HybridMode.OFFLINE_FIRST.value -> listOf(cacheProvider, localProvider, remoteProvider)
-        HybridMode.ONLINE_FIRST.value -> listOf(cacheProvider, remoteProvider, localProvider)
-        else -> listOf(cacheProvider, localProvider, remoteProvider)
-    }
+    @Suppress("UNUSED_PARAMETER")
+    private fun providerOrder(mode: Int): List<HongyuanHybridProvider> =
+        listOf(cacheProvider, localProvider)
 
     /**
      * 当前 dispatcher 状态(UI 显示用)
@@ -125,8 +111,6 @@ class MuseHybridDispatcher @Inject constructor(
         cacheName = cacheProvider.name(),
         localAvailable = localProvider.available(),
         localName = localProvider.name(),
-        remoteAvailable = remoteProvider.available(),
-        remoteName = remoteProvider.name(),
     )
 }
 
@@ -142,13 +126,11 @@ enum class HybridMode(val value: Int) {
 }
 
 /**
- * Dispatcher 状态(供 Settings → AI 推理 屏显示)
+ * Dispatcher 状态(供 推理状态屏 显示)
  */
 data class DispatcherStatus(
     val cacheAvailable: Boolean,
     val cacheName: String,
     val localAvailable: Boolean,
     val localName: String,
-    val remoteAvailable: Boolean,
-    val remoteName: String,
 )

@@ -15,6 +15,7 @@
 > - **Sprint 40**(2026-09-22):PluginManager → PluginTaskDispatcher delegate wiring + 生产 keystore(`muse-release-production.jks` RSA 4096 至 2056)+ verify-release-store.ps1;5 unit + signingConfig
 > - **Sprint 41 AI 模型设置页**(2026-09-23):`:core:local/LocalModelManager` + `:core:remote/ApiKeyStore`(AES-256-GCM Keystore)+ `:core:remote/PrivacySettingsStore`(DataStore ByoConfig)+ `MuseRemoteProvider` BYO 重写 + `:feature:settings/.../model/ModelSettingsScreen` + 接缝修复(ChatScreen drawer "设置" 改 `onOpenSettings` → SettingsScreen,原本误跳 Login)+ MuseApp 启动加载硬编码 `qwen3.8-1.5b-q4_k_m.gguf` 改 `localModelManager.resolveModelPath()` + ModelSettingsInstrumentedTest 7/7 PASS + 真后端 `https://115.191.42.13/` 全链路走通截图(`screenshots/sprint41-25..29.png`)
 > - **Sprint 42 BYO 撤销 + Muse 透明代理 MuseCloud**(2026-09-23):owner 反馈"用户使用时无感知" + "为什么有 mock 业务";BYO 三个输入字段(BaseURL/模型名/API Key)完全删除;`MuseRemoteProvider` 占位调 `https://115.191.42.13/api/v1/chat/completions` 用 Bearer access_token(`MuseCloudTokenSource` 接口隔离 `:core:remote` ↔ `:feature:sync`);删除 ApiKeyStore + PrivacySettingsStore + 23 mockk case + mockk/mockwebserver/mockk-agent dep;emulator 真机截图(`screenshots/sprint42b-{01..03}.png`)
+> - **Sprint 55 云端推理档整体退役**(2026-09-29):owner 决策 MuseCloud 不再绑定/转发 LLM;删 `:core:remote` 模块 + `MuseHybridDispatcher` remote 档 + `CloudPathBackend` / `InferencePath.CLOUD_PATH` + AI 模型页云端分区/云端开关 + `InferenceRequest.cloudEnabled` + PersonaEngine `switchTo(cloudEnabled)`;调度链简化 cache → local 两 provider,应用内不存在推理 HTTP 通道;MuseCloud 保留账号鉴权/cifr 同步/推送角色
 >
 > **累计**:20 module + 445 JVM + 55 instrumented = **500 测试 / 0 fail**;193M debug APK
 
@@ -90,11 +91,10 @@ android/
 │   │       └── hongyuan/{HongyuanMemoryBackend, HongyuanDualModelClient, HongyuanHybridProvider}.kt
 │   ├── memory/                    # Room + SQLCipher + PersonaX25519 + AppLifecycleLock + 3 DAO + 4 entity
 │   ├── persona/                   # PersonaEngine + PersonaKeyStore + PersonaState + PersonaX25519
-│   ├── inference/                 # Router + FastPathBackend + CloudPathBackend + OrchestrationPathBackend + DualModelAdapter
+│   ├── inference/                 # Router + FastPathBackend + OrchestrationPathBackend + DualModelAdapter(云端档 2026-09-29 退役)
 │   ├── llama/                     # Sprint 27 :core:llama v0.4.0 NDK 集成(muse_llama_jni.cpp + CMakeLists.txt)
 │   ├── local/                     # MuseLocalProvider(Kotlin 层 Provider)
 │   ├── cache/                     # 鸿元 HybridDispatcher cache Provider(记忆 Top-K 缓存)
-│   ├── remote/                    # 鸿元 HybridDispatcher remote Provider(stub)
 │   ├── crypto/                    # M4.5-B Argon2id + BIP39 + SaaSKeyWrapper + Mnemonic + LoginService
 │   └── designsystem/              # 13 个 Muse* Compose 组件(MuseButton/MuseCard/MuseChatBubble/MusePersonaCard/...)
 │
@@ -163,11 +163,10 @@ adb shell am start -n com.muse.app.debug/com.muse.app.MainActivity
 | `core/protocol/` | ✅ M2 + Sprint 26 | 6 data class + 3 Hongyuan interface(70 字段/接口契约) |
 | `core/memory/` | ✅ M2 + M3.5 | Room + SQLCipher + PersonaX25519 + AppLifecycleLock + 3 DAO + 4 entity + Keystore AES-256-GCM |
 | `core/persona/` | ✅ M2 | PersonaEngine + PersonaKeyStore + PersonaState + PersonaX25519 |
-| `core/inference/` | ✅ M2 + Sprint 26 G 项 | 三路路由 + DualModelAdapter + FastPathBackend 集成 MuseLocalProvider |
+| `core/inference/` | ✅ M2 + Sprint 26 G 项 | 两路路由(云端档 2026-09-29 退役)+ DualModelAdapter + FastPathBackend 集成 MuseLocalProvider |
 | `core/llama/` | ✅ M2-Phase-F | llama.cpp v0.4.0 NDK + muse_llama_jni.cpp + CMakeLists.txt + MuseLlamaRuntime |
 | `core/local/` | ✅ M2-Phase-F | MuseLocalProvider(Kotlin 层 Provider) |
 | `core/cache/` | ✅ M | 鸿元 HybridDispatcher cache Provider(记忆 Top-K 缓存) |
-| `core/remote/` | ✅ M4 | 鸿元 HybridDispatcher remote Provider(stub) |
 | `core/crypto/` | ✅ M4.5-B | Argon2id + BIP39 + SaaSKeyWrapper + Mnemonic + LoginService + AuthSessionStore |
 | `core/designsystem/` | ✅ M3 | 13 个 Muse* Compose 组件(MuseButton / MuseCard / MuseChatBubble / MusePersonaCard / MuseNeonGlow 等) |
 | `feature/chat/` | ✅ M2-Phase-D | ChatScreen + ChatViewModel + MessageBubble + navigation |

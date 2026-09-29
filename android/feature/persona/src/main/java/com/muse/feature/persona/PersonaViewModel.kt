@@ -83,7 +83,6 @@ class PersonaViewModel @Inject constructor(
             val result = personaEngine.switchTo(
                 target = pending.target.type,
                 confirmed = true,
-                cloudEnabled = false,
             )
             _error.value = result.exceptionOrNull()?.message
         }

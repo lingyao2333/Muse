@@ -76,28 +76,22 @@ class PersonaEngine @Inject constructor(
      *
      * @param target 目标人格
      * @param confirmed 是否显式确认;默认 false — 调用方必须传入 true 才能切换
-     * @param cloudEnabled 云端路径是否启用(M4 muse-cloud 同步开启时为 true)
      * @return Result.success(Persona) 或 Result.failure(throwable)
      *
      * 异常:
      *   - IllegalArgumentException:confirmed=false(禁止静默漂移)
      *   - IllegalStateException:目标人格不存在(MASTER/LIFE 等从未创建)
-     *   - IllegalStateException:PRIVATE + cloudEnabled(PRIVATE 强制禁云)
+     *
+     * 2026-09-29:cloudEnabled 参数删除 —— 云端推理档退役后应用内不存在
+     * 推理 HTTP 通道,PRIVATE 禁云保证成为结构性事实,无需运行时拒绝。
      */
     suspend fun switchTo(
         target: PersonaType,
         confirmed: Boolean = false,
-        cloudEnabled: Boolean = false,
     ): Result<Persona> {
         if (!confirmed) {
             return Result.failure(
                 IllegalArgumentException("人格切换必须用户确认(confirmed=true)。禁止静默漂移(SPEC §5)。")
-            )
-        }
-
-        if (target == PersonaType.PRIVATE && cloudEnabled) {
-            return Result.failure(
-                IllegalStateException("PRIVATE 人格强制禁云;关闭 cloud_path 后再切换")
             )
         }
 

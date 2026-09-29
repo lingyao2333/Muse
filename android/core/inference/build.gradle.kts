@@ -40,7 +40,6 @@ dependencies {
     implementation(project(":core:hongyuan"))
     implementation(project(":core:local"))  // Phase F: Muse 本地 llama.cpp 推理(走 MuseLocalProvider)
     implementation(project(":core:cache"))  // Phase M: 鸿元 cache provider
-    implementation(project(":core:remote"))  // Phase M4: 鸿元 remote provider (stub)
 
     // Sprint 39: OrchestrationPathBackend 直接调 com.hongyuan.sdk.HongyuanSDK
     // :core:hongyuan 走 implementation 不会把 fileTree aar 透出 — 这里补一份

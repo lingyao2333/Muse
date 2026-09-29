@@ -57,10 +57,6 @@ class ChatViewModel @Inject constructor(
     // ---- Persona 状态 ----
     val personaState: StateFlow<PersonaState> = personaEngine.observe()
 
-    // ---- Sprint 53:云端调度开关(读 LocalModelManager DataStore,设置页可改) ----
-    private val cloudEnabled = localModelManager.cloudEnabled
-        .stateIn(viewModelScope, SharingStarted.Eagerly, false)
-
     // ---- 输入栏模型徽标(Sprint 49:读实际解析到的模型,替代硬编码 "Qwen3.8-27B") ----
     val modelChip: StateFlow<String> = localModelManager.activeModelName
         .map { name ->
@@ -191,7 +187,7 @@ class ChatViewModel @Inject constructor(
                     content = text,
                 )
 
-                // 2) 调推理(三路路由决策由 InferenceRouter 处理)
+                // 2) 调推理(路由决策由 InferenceRouter 处理;云端档 2026-09-29 退役)
                 val request = InferenceRequest(
                     personaType = persona.type,
                     input = text,
@@ -199,7 +195,6 @@ class ChatViewModel @Inject constructor(
                     requiresTools = false,
                     requiresMemory = true,
                     isOffline = false,         // TODO Phase D+: 用 ConnectivityManager 真实检测
-                    cloudEnabled = cloudEnabled.value, // Sprint 53: 设置页"允许云端参与调度"开关
                 )
                 val response = inferenceRouter.route(request)
                 _lastResponse.value = response

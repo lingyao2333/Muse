@@ -11,7 +11,7 @@ package com.muse.inference
  * 三个实现:
  *   - FastPathBackend (Phase C: HongyuanSDK.Complete mock;Phase E: llama.cpp)
  *   - OrchestrationPathBackend (Phase C: HongyuanSDK.AgentRun mock;Phase D: 工具调用)
- *   - CloudPathBackend (Phase C: NotImplementedError;M4: muse-cloud HTTP)
+ *   - (云端档 CloudPathBackend 已于 2026-09-29 随 MuseCloud 转发退役删除)
  *
  * 路由策略由 InferenceRouter 负责,Backend 只负责"被路由到后怎么做"。
  */

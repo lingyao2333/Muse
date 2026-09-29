@@ -6,6 +6,20 @@
 
 ## [Unreleased]
 
+### 🗑️ Sprint 55 — 云端推理档整体退役:Muse 推理全走端侧(owner 决策)(2026-09-29)
+
+**owner 决策**:MuseCloud 不再绑定/转发 LLM(此前 Sprint 42 "透明代理 + `/api/v1/chat/completions` 端点待建" 路线作废,MuseCloud 端 chat endpoint 永不实现);Muse 推理全走端侧,MuseCloud 仅保留账号/设备鉴权 + cifr 加密同步 + 推送(模型分发)角色。
+
+1. **删 `:core:remote` 模块**:`MuseRemoteProvider` + `MuseCloudTokenSource` 及模块接线(settings.gradle.kts / :app / :core:inference 依赖)整体移除
+2. **dispatcher 降为两 provider**:`MuseHybridDispatcher` 剩 cache → local;`DispatcherStatus` 去 remote 字段;`HybridMode` 枚举保留对齐鸿元 `sdkshared/hybrid.go` 协议值
+3. **路由简化**:`InferenceRouter` 删 cloudEnabled 分支(规则 3/4 合并)+ `CloudPathBackend` / `InferencePath.CLOUD_PATH` 删除;降级链 FAST → ORCHESTRATION → 抛异常;`InferenceRequest.cloudEnabled` 字段删除
+4. **设置 UI 拆除**:AI 模型页"云端模型"分区 + "允许云端参与调度"开关(Sprint 53)删除;`LocalModelManager` cloudEnabled DataStore key 移除;隐私说明改"推理全走端侧,应用内不存在推理 HTTP 通道"
+5. **PersonaEngine**:`switchTo` 删 cloudEnabled 参数 + PRIVATE 禁云运行时拒绝(结构性保证取代运行时检查);PersonaEngineTest 对应用例改"PRIVATE 正常放行"
+6. **DI**:CryptoModule 删 `provideMuseCloudTokenSource`(保留 `museCloudBaseUrl` 供 LoginService 账号登录)
+7. **文档**:`.harness/docs/inference-routing.md` 加退役横幅;android/README 模块表同步
+
+**隐私叙事升级**:拆除后应用内不存在任何推理 HTTP 通道,"端侧优先、数据不出设备"从运行时规则变为结构性事实(PRIVATE 铁律不再依赖代码分支)。
+
 ### 🎨 Sprint 54 — 新圆形品牌 LOGO 全量替换 + InferenceStatusScreen 接线(owner 反馈)(2026-09-28)
 
 **owner 反馈**:`logo/灵犀/灵犀1080.png` 才是 Muse 的圆形 LOGO(旧 `1080-透明.png` 线条稿作废);另有鸿元圆形 LOGO(`鸿元1080.png`)一并落位。

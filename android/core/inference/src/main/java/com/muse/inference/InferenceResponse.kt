@@ -5,11 +5,10 @@
 //
 // Phase M redesign: 加 source 字段(鸿元 HybridDispatcher 实际命中的 provider 类别)
 //   - "cache": 缓存命中
-//   - "local": 本地真推理(MuseLocalProvider / Qwen3.8 GGUF)
-//   - "remote": 远程推理(MuseRemoteProvider / MuseCloud)
+//   - "local": 本地真推理(MuseLocalProvider / Qwen2.5 GGUF)
 //   - "hybrid": 多 provider 组合(降级链)
 //
-// UI 用 source 显示小角标:`via 鸿元 本地` / `via 鸿元 缓存` / `via 鸿元 云端` / `via 鸿元 混合`
+// UI 用 source 显示小角标:`via 鸿元 本地` / `via 鸿元 缓存` / `via 鸿元 混合`
 
 package com.muse.inference
 

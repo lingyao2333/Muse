@@ -6,7 +6,7 @@
 // 验证 SPEC §5 三条核心不变量:
 //   1. ensureInitialized 首次启动塞默认 MASTER
 //   2. switchTo 必须显式 confirmed(禁止静默漂移)
-//   3. switchTo PRIVATE + cloudEnabled → 拒绝(强制禁云)
+//   3. switchTo PRIVATE 正常放行(云端档 2026-09-29 退役,禁云为结构性保证)
 //
 // PersonaEngine 只依赖 PersonaRepository + PersonaKeyStore(M4.5-C),
 // 用 mockk 注入 fake 仓库即可,JVM 单测即可覆盖。
@@ -39,7 +39,7 @@ import org.junit.Test
  * 验证 SPEC §5 三条核心不变量:
  *   1. ensureInitialized 首次启动塞默认 MASTER
  *   2. switchTo 必须显式 confirmed(禁止静默漂移)
- *   3. switchTo PRIVATE + cloudEnabled → 拒绝(强制禁云)
+ *   3. switchTo PRIVATE 正常放行(云端档 2026-09-29 退役,禁云为结构性保证)
  *
  * PersonaEngine 只依赖 PersonaRepository,无 Hilt 启动器,
  * 用 mockk 注入 fake 仓库即可,JVM 单测即可覆盖。
@@ -93,27 +93,43 @@ class PersonaEngineTest {
     }
 
     /**
-     * 用例 i:PRIVATE + cloudEnabled=true → IllegalStateException "PRIVATE 禁云"
+     * 用例 i(2026-09-29 改):PRIVATE 切换正常放行。
+     * 原用例 "PRIVATE + cloudEnabled → 拒绝(强制禁云)" 随云端推理档退役删除:
+     * 应用内已不存在推理 HTTP 通道,PRIVATE 禁云是结构性事实,
+     * 切换到 PRIVATE 走与其它人格完全相同的本地链路,无运行时拒绝分支。
      */
     @Test
-    fun `switchTo rejects private persona when cloud enabled`() = runTest {
+    fun `switchTo allows private persona after cloud retirement`() = runTest {
+        val master = Persona(
+            id = "persona-MASTER",
+            type = PersonaType.MASTER,
+            name = "Master",
+            createdAt = 1L,
+            updatedAt = 1L,
+            allowSilentDrift = false,
+            publicKeyX25519 = null,
+        )
+        val fakePk = ByteArray(32) { (it + 1).toByte() }  // PRIVATE 人格必须带 X25519 公钥(Persona 不变量)
+        val private = master.copy(
+            id = "persona-PRIVATE",
+            type = PersonaType.PRIVATE,
+            publicKeyX25519 = fakePk,
+        )
+        coEvery { personaRepo.ensureDefaultMaster() } returns true
+        coEvery { personaRepo.getByType(PersonaType.MASTER) } returns master
+        engine.ensureInitialized()
+
+        coEvery { personaRepo.getByType(PersonaType.PRIVATE) } returns private
+        coEvery { personaRepo.upsert(any()) } returns Unit
+
         val result = engine.switchTo(
             target = PersonaType.PRIVATE,
             confirmed = true,
-            cloudEnabled = true,
         )
 
-        assertTrue(result.isFailure)
-        val ex = result.exceptionOrNull()
-        assertNotNull(ex)
-        assertTrue(
-            "exception should be IllegalStateException: ${ex!!::class.simpleName}",
-            ex is IllegalStateException,
-        )
-        assertTrue(
-            "error should mention PRIVATE and cloud: ${ex.message}",
-            ex.message!!.contains("PRIVATE") && ex.message!!.contains("禁云"),
-        )
+        assertTrue("switchTo PRIVATE should succeed, got ${result.exceptionOrNull()}", result.isSuccess)
+        assertEquals(PersonaType.PRIVATE, result.getOrNull()?.type)
+        coVerify(exactly = 1) { personaRepo.upsert(any()) }
     }
 
     /**

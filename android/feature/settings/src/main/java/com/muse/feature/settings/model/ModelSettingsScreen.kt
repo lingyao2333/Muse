@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright (c) 2026 Muse (灵犀) Project
 //
-// ModelSettingsScreen — Sprint 42 简化:仅本地模型管理 + 隐私说明
+// ModelSettingsScreen — 仅本地模型管理 + 隐私说明
 //
 // 撤销 BYO 化的 UI 字段:
 //   - Base URL 输入框 ✗
@@ -9,17 +9,13 @@
 //   - API Key 输入框 + PasswordVisualTransformation ✗
 //   - 保存按钮 ✗
 //
-// Muse 用户无感知云端 LLM 使用(Sprint 42 新设计):
-//   - 登录 Muse → access_token 由 AuthSession 管理
-//   - 云端 LLM 路由在 MuseRemoteProvider 透明调用 MuseCloud /api/v1/chat/completions
-//   - 用户**不填**任何 BYO 配置
+// 2026-09-29 决策:云端推理档退役,MuseCloud 不再绑定/转发 LLM。
+// Sprint 53 的"云端模型"分区 + "允许云端参与调度"开关一并拆除,
+// 推理全走端侧(应用内不存在推理 HTTP 通道,隐私叙事更纯)。
 //
 // 隐私铁律:
 //   - 本地模型文件仅存本机 filesDir/models/,不外传
-//   - PRIVATE 人格永远只走本地(PrivacyHint 明示)
-//   - 云模型请求通过 HTTPS 发到 MuseCloud,token Bearer 不泄明文
-//   - 当前 MuseCloud 服务端没实现 /api/v1/chat/completions,所以云 tier 现在 404,
-//     本地 dispatcher 正常降级;MuseCloud 端补 chat endpoint 后自动生效
+//   - PRIVATE 人格永远只走本地
 
 package com.muse.feature.settings.model
 
@@ -38,7 +34,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
@@ -95,16 +90,6 @@ fun ModelSettingsScreen(
                 SectionHeader("本地模型", "端侧推理 · 数据不出设备 · 离线可用")
             }
             item { LocalModelsSection(state, viewModel) { pickFile.launch(arrayOf("*/*")) } }
-            item {
-                SectionHeader("云端模型", "MuseCloud 透明代理 · 登录即用,无需配置")
-            }
-            item {
-                val cloudEnabled by viewModel.cloudEnabled.collectAsState()
-                CloudModelsSection(
-                    cloudEnabled = cloudEnabled,
-                    setCloudEnabled = viewModel::setCloudEnabled,
-                )
-            }
             item { PrivacyHint() }
         }
     }
@@ -169,67 +154,15 @@ private fun SectionHeader(title: String, subtitle: String) {
     }
 }
 
-/**
- * Sprint 52:云端模型独立区块 —— 与本地模型明确区分。
- * 当前状态如实展示:MuseCloud /api/v1/chat/completions 未上线(404),
- * dispatcher 自动降级本地;端点上线后登录用户零配置可用。
- */
-@Composable
-private fun CloudModelsSection(
-    cloudEnabled: Boolean,
-    setCloudEnabled: (Boolean) -> Unit,
-) {
-    MuseSettingCard(title = "云端模型 (MuseCloud)", titleColor = MaterialTheme.colorScheme.secondary) {
-        MuseSettingRow(
-            label = "允许云端参与调度",
-            value = if (cloudEnabled) "已开启(端侧优先,云端兜底)" else "已关闭(纯端侧)",
-            valueColor = if (cloudEnabled) MaterialTheme.colorScheme.primary
-                         else MaterialTheme.colorScheme.onSurfaceVariant,
-            showDivider = true,
-            trailing = {
-                Switch(checked = cloudEnabled, onCheckedChange = { setCloudEnabled(it) })
-            },
-        )
-        MuseSettingRow(
-            label = "云端状态",
-            value = "暂未开放(端点 404)",
-            valueColor = MaterialTheme.colorScheme.error,
-        )
-        MuseSettingRow(
-            label = "端点",
-            value = "/api/v1/chat/completions",
-            showDivider = true,
-        )
-        MuseSettingRow(
-            label = "认证",
-            value = "Muse 登录 token 自动携带",
-            showDivider = true,
-        )
-        MuseSettingRow(
-            label = "降级策略",
-            value = "云端不可用自动回落本地",
-            showDivider = false,
-        )
-        Spacer(Modifier.height(8.dp))
-        Text(
-            text = "MuseCloud 端点上线后,登录用户零配置即可使用云端大模型;PRIVATE 人格不受影响,永远只走本地。",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 8.dp),
-        )
-    }
-}
-
 @Composable
 private fun PrivacyHint() {
     MuseSettingCard(title = "模型隐私说明", titleColor = MaterialTheme.colorScheme.error) {
         Text(
             text = "• 本地模型文件仅存本机 filesDir/models/,不外传\n" +
-                  "• 云端 LLM:登录 Muse 后,Muse 透明调用 MuseCloud,MuseCloud 持有第三方 API key\n" +
-                  "  (Muse 用户无需手动配置 OpenAI/DeepSeek/Claude 等 key,登录即用)\n" +
-                  "• PRIVATE 人格永远只走本地模型,云模型配置不影响\n" +
-                  "• 端侧三模型架构:cache(本地查询,零延迟)→ 本地模型(端侧推理)→ MuseCloud LLM(透明代理)\n" +
-                  "  dispatcher 按请求复杂度自动路由,用户无感",
+                  "• 推理全走端侧:应用内不存在推理 HTTP 通道,对话内容不出设备\n" +
+                  "• PRIVATE 人格永远只走本地模型\n" +
+                  "• 端侧两层架构:cache(本地查询,零延迟)→ 本地模型(端侧推理)\n" +
+                  "  dispatcher 按请求自动路由,用户无感",
             style = MaterialTheme.typography.bodySmall,
             modifier = Modifier.padding(8.dp),
         )

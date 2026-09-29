@@ -34,7 +34,6 @@ dependencies {
     implementation(project(":core:hongyuan"))
     implementation(project(":core:local"))
     implementation(libs.androidx.datastore.preferences) // Sprint 52: RSI 调度开关持久化
-    implementation(project(":core:remote"))
     implementation(project(":feature:sync"))
     implementation(project(":core:designsystem"))
     // Sprint 27.15: CloudSync UI + Self-reflection UI 消费 :core:plugin Controller/Service

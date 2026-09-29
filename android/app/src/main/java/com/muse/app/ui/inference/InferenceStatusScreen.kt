@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright (c) 2026 Muse (灵犀) Project
 //
-// InferenceStatusScreen — 鸿元基座三 provider 状态屏
+// InferenceStatusScreen — 鸿元基座 provider 状态屏
 //
 // Phase M redesign: Settings → AI 推理 屏
 //   - 鸿元 SDK 版本 + 完整性校验状态
-//   - 三 provider 状态(cache / local / remote)
+//   - provider 状态(cache / local;云端档 2026-09-29 退役)
 //   - 当前 HybridMode 选择
 //   - GGUF 模型管理(下载/卸载/测试)
 //
@@ -106,13 +106,12 @@ fun InferenceStatusScreen(
 
             Spacer(Modifier.height(12.dp))
 
-            // 三 provider 状态
+            // provider 状态
             status?.let { s ->
-                Text("三 Provider 状态", style = MaterialTheme.typography.titleMedium)
+                Text("Provider 状态", style = MaterialTheme.typography.titleMedium)
                 Spacer(Modifier.height(8.dp))
                 ProviderStatusCard("Cache (记忆 Top-K 缓存)", s.cacheName, s.cacheAvailable)
                 ProviderStatusCard("Local (本地 LLM 推理)", s.localName, s.localAvailable)
-                ProviderStatusCard("Remote (MuseCloud 远程)", s.remoteName, s.remoteAvailable)
             }
 
             Spacer(Modifier.height(12.dp))
@@ -127,13 +126,10 @@ fun InferenceStatusScreen(
                 Column(modifier = Modifier.padding(16.dp)) {
                     Text("调度模式 (HybridMode)", style = MaterialTheme.typography.titleMedium)
                     Spacer(Modifier.height(8.dp))
-                    Text("当前:OFFLINE_FIRST(本地优先,失败降级 cache → remote)", style = MaterialTheme.typography.bodyMedium)
+                    Text("当前:OFFLINE(纯端侧推理,数据不出设备)", style = MaterialTheme.typography.bodyMedium)
                     Spacer(Modifier.height(4.dp))
-                    Text("• Auto: cache → local → remote", style = MaterialTheme.typography.bodySmall)
-                    Text("• Online: cache → remote only(强制云端)", style = MaterialTheme.typography.bodySmall)
-                    Text("• Offline: cache → local only(强制本地,禁云)", style = MaterialTheme.typography.bodySmall)
-                    Text("• OfflineFirst: local → remote(默认)", style = MaterialTheme.typography.bodySmall)
-                    Text("• OnlineFirst: remote → local", style = MaterialTheme.typography.bodySmall)
+                    Text("• 调度链:cache → local(端侧两层)", style = MaterialTheme.typography.bodySmall)
+                    Text("• 云端档已退役(2026-09-29):应用内不存在推理 HTTP 通道", style = MaterialTheme.typography.bodySmall)
                 }
             }
 

@@ -17,7 +17,6 @@ import com.muse.protocol.PersonaType
  * @param requiresTools 是否需要工具调用(影响路径决策)
  * @param requiresMemory 是否需要从记忆库取上下文(影响路径决策)
  * @param isOffline 是否离线(影响路径决策:断网强制 fast_path)
- * @param cloudEnabled muse-cloud 是否启用(M4 同步开启时为 true)
  */
 data class InferenceRequest(
     val personaType: PersonaType,
@@ -27,5 +26,4 @@ data class InferenceRequest(
     val requiresTools: Boolean = false,
     val requiresMemory: Boolean = true,
     val isOffline: Boolean = false,
-    val cloudEnabled: Boolean = false,
 )

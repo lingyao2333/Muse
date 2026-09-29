@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright (c) 2026 Muse (灵犀) Project
 //
-// ModelSettingsViewModel — Sprint 42 简化:仅本地模型管理(无 BYO state)
+// ModelSettingsViewModel — 仅本地模型管理(无 BYO state)
 //
 // 撤销 BYO 化字段:
 //   - byo: ByoConfig ✗
@@ -9,10 +9,8 @@
 //   - saveByoConfig() 方法 ✗
 //   - PrivacySettingsStore + ApiKeyStore 注入 ✗
 //
-// Muse 端云模型透明化:
-//   - 云 tier(MuseRemoteProvider)在 Muse 端无 UI 入口
-//   - 登录 Muse 后 access_token 自动被 MuseRemoteProvider 读取
-//   - 用户在 Settings 页**只能**管理本地 .gguf
+// 2026-09-29 决策:云端推理档退役(Sprint 53 的云端开关/分区一并拆除),
+// 本页只管理本地 .gguf;Muse 推理全走端侧。
 
 package com.muse.feature.settings.model
 
@@ -42,12 +40,6 @@ class ModelSettingsViewModel @Inject constructor(
 ) : ViewModel() {
 
     private val toastFlow = MutableStateFlow<String?>(null)
-
-    /** Sprint 53:是否允许云端(MuseCloud remote 档)参与调度 */
-    val cloudEnabled = manager.cloudEnabled
-        .stateIn(viewModelScope, SharingStarted.Eagerly, false)
-
-    fun setCloudEnabled(on: Boolean) = manager.setCloudEnabled(on)
 
     val uiState: StateFlow<ModelSettingsUiState> = combine(
         manager.selectedModelName,

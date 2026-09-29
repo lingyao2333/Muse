@@ -6,7 +6,7 @@
 // Phase M redesign 目标:
 //   1. 拼 prompt(纯字符串,无业务逻辑)
 //   2. 调 MuseHybridDispatcher(短期 Muse 端;长期鸿元 GAP-1 上线后由 SDK 内置调度)
-//   3. dispatcher 走 cache → local → remote 三 provider 自动降级
+//   3. dispatcher 走 cache → local 两 provider 自动降级(云端档 2026-09-29 退役)
 //
 // 短期 vs 长期:
 //   - 短期(本 PR): FastPathBackend 仍 hardcode memory fetch + write-back
@@ -70,19 +70,14 @@ class FastPathBackend @Inject constructor(
         val prompt = buildPrompt(request, memoryContext)
 
         // 3. 调 MuseHybridDispatcher(短期 Muse 端;长期 = 鸿元 SDK)
-        // Sprint 42 GAP-1 接入:mode 决策矩阵
-        //   - PRIVATE persona → 强制 OFFLINE(禁云)
-        //   - isOffline → 强制 OFFLINE(断网)
-        //   - cloudEnabled=true + 非 PRIVATE + 非离线 → ONLINE_FIRST(本地优先降级 BYO)
-        //   - 其它 → OFFLINE_FIRST(默认本地优先)
-        // Sprint 53 对齐鸿元三层叙事(cache → 端侧 distill → 云端大模型兜底):
-        //   云端开启 → OFFLINE_FIRST(端侧优先,本地答不了才走云端兜底)。
-        //   不用 ONLINE_FIRST(云优先)—— 与端侧优先叙事相悖,且会让每条消息
-        //   都先打一次云端请求;云端不可用时 remote provider 返 null 自动落本地
+        // mode 决策(2026-09-29 云端档退役后简化):
+        //   - PRIVATE persona → OFFLINE(禁云协议语义保留)
+        //   - isOffline → OFFLINE(断网)
+        //   - 其它 → OFFLINE_FIRST(历史默认值)
+        // dispatcher 已无 remote provider,以上各值行为一致(cache → local),
+        // PRIVATE/离线的禁云保证现在是结构性的:应用内不存在推理 HTTP 通道。
         val mode = when {
-            request.personaType == PersonaType.PRIVATE -> HybridMode.OFFLINE
-            request.isOffline -> HybridMode.OFFLINE
-            request.cloudEnabled -> HybridMode.OFFLINE_FIRST
+            request.personaType == PersonaType.PRIVATE || request.isOffline -> HybridMode.OFFLINE
             else -> HybridMode.OFFLINE_FIRST
         }
         val hybridRequest = HybridRequest(
@@ -103,8 +98,7 @@ class FastPathBackend @Inject constructor(
             throw IllegalStateException(
                 "MuseHybridDispatcher 全部 provider miss: " +
                         "cache=${museHybridDispatcher.status().cacheAvailable}, " +
-                        "local=${museHybridDispatcher.status().localAvailable}, " +
-                        "remote=${museHybridDispatcher.status().remoteAvailable}"
+                        "local=${museHybridDispatcher.status().localAvailable}"
             )
         }
         val content: String = (dispatchResult as HybridResponse.Success).output
