@@ -6,6 +6,25 @@
 
 ## [Unreleased]
 
+### ☁️ Sprint 57 — 云端档回归:基座直连 BYO(用户自填 key + 确认模型名)(owner 决策)(2026-09-29)
+
+**owner 决策链**:三模型架构叙事澄清(online LLM 在基座 v40 设计中是 **primary 主力**而非兜底,"cache → 端侧 → 云端"是降级链顺序)→ **GAP-1.5 基座直连**方案取代 MuseCloud 转发 → key 来源拍板"用户手动填写 + 确认好模型名称"。与 Sprint 55 删除的 MuseRemoteProvider(MuseCloud 透明代理)本质不同:**推理流量设备直连厂商,MuseCloud 全程不参与**。
+
+**GrandSource(`450c65c` + `e6a6c41`)**:
+- GAP-1.5:`dispatcherProviderConfig` 加 `api_key`(注册进内存,不落盘/不进日志/不进回显 JSON);`newRemoteLLMProvider` 工厂按厂商名构造 `adapters/llm` 真 adapter(openai-compat 一家通吃兼容厂商 / deepseek / anthropic / ollama 免 key);`buildDispatcherProviders` //export 与 pureGo 测试共用;`dispatcherConfigOutput.remote_real` 观测字段
+- 契约测试 `hybrid_remote_provider_test.go`:工厂矩阵 + httptest 假上游端到端(Bearer/模型名直传/响应解析)+ echo 向后兼容回退 + api_key 防泄漏
+- build-aar.sh ANDROID_API 兜底 24;AAR 重建 → `v45.32-gap1.5-remote-byo`,sha256 `10e05400…79d`
+
+**Muse**:
+- `JnaHongyuanHybridDispatcherClient`(新):`HongyuanSDK_New` 拿 handle → `RegisterHybridDispatcher(handle, configJSON 含 api_key)` → `HybridComplete("hybrid:online-only", input, 1)`;Native.load 失败安全降级
+- `ByoCloudConfigStore`(core/local):api_key AES-256-GCM(Keystore alias `muse_byo_key`,沿用 Sprint 41 模式)加密仅存本机;vendor/model/address/enabled 明文
+- `HongyuanRemoteProvider`(core/inference):GAP-1.5 客户端封装,防御双层第一层 isPrivate → null;可用性三条件(启用+配置完整+.so 加载);MuseHybridDispatcher 接回 remote 档(OFFLINE_FIRST = cache→local→remote;PRIVATE/isOffline = OFFLINE 不含 remote)
+- 模型页"云端模型(直连 BYO)"区:厂商 chips / 模型名(必填,需测试确认)/ 端点 / API Key 密文框 / **测试连接**(先落盘再走基座注册 + online-only 补全,厂商报错如实显示)/ 启用开关(本次会话测试通过才允许启用)
+
+**e2e(emulator-5554,`sprint57-byo-cloud-e2e.png`)**:假上游(adb reverse tcp:18080 + OpenAI 兼容 mock)→ 配置 → 测试连接 ✓(mock 收到 `Bearer sk-e2e-123` + `model=test-model`)→ 启用 → 本地模型移出后聊天消息自动落 remote 档 → 云端回复"【云端直连·e2e】model=test-model 配置成功" + AI 生成/FAST_PATH 徽标 + 记忆回写 ✓。恢复模型后端侧先行语义不变。
+
+**隐私叙事(最终版)**:cache(零延迟)→ 端侧 distill → 云端主力大模型(BYO 直连);云端档默认关闭 opt-in,PRIVATE 人格永不参与(槽位序 + provider 双层防御);key 仅存本机 Keystore,流量不经中间方。
+
 ### 🔄 Sprint 56 — 修回复复读:采样链反复读双保险 + tinyllama Zephyr 模板(owner 反馈)(2026-09-29)
 
 **owner 反馈**:Sprint 55 e2e 出现重复回复("12 + 34 是 46" ×30 + `<<SYS>>` 泄漏)。

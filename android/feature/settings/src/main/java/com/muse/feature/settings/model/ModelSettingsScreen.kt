@@ -1,21 +1,17 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright (c) 2026 Muse (灵犀) Project
 //
-// ModelSettingsScreen — 仅本地模型管理 + 隐私说明
+// ModelSettingsScreen — 本地模型管理 + 云端直连 BYO + 隐私说明
 //
-// 撤销 BYO 化的 UI 字段:
-//   - Base URL 输入框 ✗
-//   - 模型名输入框 ✗
-//   - API Key 输入框 + PasswordVisualTransformation ✗
-//   - 保存按钮 ✗
-//
-// 2026-09-29 决策:云端推理档退役,MuseCloud 不再绑定/转发 LLM。
-// Sprint 53 的"云端模型"分区 + "允许云端参与调度"开关一并拆除,
-// 推理全走端侧(应用内不存在推理 HTTP 通道,隐私叙事更纯)。
+// 2026-09-29 云端档以"基座直连 BYO"语义回归(取代已删除的 MuseCloud 转发):
+//   - 用户自填厂商 API key(Keystore AES-256-GCM 加密,仅存本机)
+//   - 模型名必须经"测试连接"确认后才允许启用
+//   - 推理流量设备直连厂商,不经任何中间转发方
+//   - 启用默认关闭(opt-in);PRIVATE 人格永远禁用(FastPathBackend OFFLINE 铁律)
 //
 // 隐私铁律:
 //   - 本地模型文件仅存本机 filesDir/models/,不外传
-//   - PRIVATE 人格永远只走本地
+//   - api key 不回显、不打印、不进日志
 
 package com.muse.feature.settings.model
 
@@ -31,9 +27,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
@@ -43,6 +42,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.muse.designsystem.MuseSettingCard
@@ -55,6 +55,7 @@ fun ModelSettingsScreen(
     viewModel: ModelSettingsViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsState()
+    val byo by viewModel.byoForm.collectAsState()
     val context = LocalContext.current
 
     LaunchedEffect(state.toast) {
@@ -90,6 +91,10 @@ fun ModelSettingsScreen(
                 SectionHeader("本地模型", "端侧推理 · 数据不出设备 · 离线可用")
             }
             item { LocalModelsSection(state, viewModel) { pickFile.launch(arrayOf("*/*")) } }
+            item {
+                SectionHeader("云端模型(直连 BYO)", "设备直连厂商 · key 仅存本机 · 默认关闭")
+            }
+            item { CloudByoSection(byo, viewModel) }
             item { PrivacyHint() }
         }
     }
@@ -138,6 +143,102 @@ private fun LocalModelsSection(
     }
 }
 
+// ── 云端直连 BYO 区 ──────────────────────────────────────────────────
+
+/** 厂商预设:显示名 → vendor id + 模型名提示 + 是否需要 key/端点 */
+private val BYO_VENDORS = listOf(
+    Triple("OpenAI 兼容", "openai-compat", "模型名必填(如 gpt-4o-mini);端点必填"),
+    Triple("DeepSeek", "deepseek", "deepseek-chat / deepseek-reasoner"),
+    Triple("Anthropic", "anthropic", "模型名必填(如 claude-sonnet)"),
+    Triple("Ollama", "ollama", "免 key;端点必填(如 http://192.168.1.5:11434)"),
+)
+
+@Composable
+private fun CloudByoSection(form: ByoCloudForm, viewModel: ModelSettingsViewModel) {
+    MuseSettingCard(title = "云端直连(BYO)", titleColor = MaterialTheme.colorScheme.secondary) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 8.dp),
+        ) {
+            // 厂商选择
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                BYO_VENDORS.forEach { (label, vendor, _) ->
+                    FilterChip(
+                        selected = form.vendor == vendor,
+                        onClick = { viewModel.updateByo { it.copy(vendor = vendor, testPassed = false) } },
+                        label = { Text(label) },
+                    )
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+
+            OutlinedTextField(
+                value = form.model,
+                onValueChange = { viewModel.updateByo { f -> f.copy(model = it, testPassed = false) } },
+                label = { Text("模型名(必填,需测试确认)") },
+                supportingText = {
+                    BYO_VENDORS.firstOrNull { it.second == form.vendor }?.third?.let { Text(it) }
+                },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            if (form.vendor == "openai-compat" || form.vendor == "ollama") {
+                OutlinedTextField(
+                    value = form.address,
+                    onValueChange = { viewModel.updateByo { f -> f.copy(address = it, testPassed = false) } },
+                    label = { Text("端点 URL(必填)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            if (form.vendor != "ollama" && form.vendor.isNotBlank()) {
+                OutlinedTextField(
+                    value = form.apiKeyInput,
+                    onValueChange = { viewModel.updateByo { f -> f.copy(apiKeyInput = it, testPassed = false) } },
+                    label = { Text(if (form.hasKey) "API Key(已保存,留空不修改)" else "API Key") },
+                    visualTransformation = PasswordVisualTransformation(),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+
+            Spacer(Modifier.height(8.dp))
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                OutlinedButton(onClick = { viewModel.saveByoConfig() }) { Text("保存") }
+                OutlinedButton(
+                    onClick = { viewModel.testByoConnection() },
+                    enabled = !form.testing,
+                ) { Text(if (form.testing) "测试中…" else "测试连接") }
+            }
+            form.testMessage?.let {
+                Text(
+                    text = it,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (form.testPassed) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.error,
+                    modifier = Modifier.padding(vertical = 4.dp),
+                )
+            }
+
+            MuseSettingRow(
+                label = "启用云端档",
+                value = if (form.enabled) "已启用(端侧先行,云端承接复杂任务)"
+                        else "已关闭(纯端侧)",
+                valueColor = if (form.enabled) MaterialTheme.colorScheme.primary
+                             else MaterialTheme.colorScheme.onSurfaceVariant,
+                showDivider = false,
+                trailing = {
+                    Switch(checked = form.enabled, onCheckedChange = { viewModel.toggleByoEnabled(it) })
+                },
+            )
+        }
+    }
+}
+
 @Composable
 private fun SectionHeader(title: String, subtitle: String) {
     Column(modifier = Modifier.padding(horizontal = 8.dp)) {
@@ -159,9 +260,10 @@ private fun PrivacyHint() {
     MuseSettingCard(title = "模型隐私说明", titleColor = MaterialTheme.colorScheme.error) {
         Text(
             text = "• 本地模型文件仅存本机 filesDir/models/,不外传\n" +
-                  "• 推理全走端侧:应用内不存在推理 HTTP 通道,对话内容不出设备\n" +
-                  "• PRIVATE 人格永远只走本地模型\n" +
-                  "• 端侧两层架构:cache(本地查询,零延迟)→ 本地模型(端侧推理)\n" +
+                  "• 云端档(可选):用户自填厂商 API key,AES-256-GCM(Keystore)加密仅存本机,\n" +
+                  "  推理流量设备直连厂商,不经任何中间方;默认关闭,需显式启用\n" +
+                  "• PRIVATE 人格永远只走本地模型,云端档配置不影响\n" +
+                  "• 三层架构:cache(本地查询,零延迟)→ 本地模型(端侧推理)→ 云端大模型(BYO 直连)\n" +
                   "  dispatcher 按请求自动路由,用户无感",
             style = MaterialTheme.typography.bodySmall,
             modifier = Modifier.padding(8.dp),

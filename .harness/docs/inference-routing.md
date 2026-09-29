@@ -3,11 +3,17 @@
 > **受众**:`inference-expert` rein + 涉及 fast/orchestration 路由的开发者
 > **范围**:灵犀推理路由决策矩阵、运行时选型、性能基线
 
-> ⚠️ **2026-09-29 重大变更:云端路径(cloud_path)整体退役**
-> owner 决策:MuseCloud 不再绑定/转发 LLM,Muse 推理全走端侧。
-> `:core:remote` 模块 / MuseRemoteProvider / CloudPathBackend / CLOUD_PATH 枚举 /
-> 设置页"允许云端参与调度"开关全部删除;降级链 FAST → ORCHESTRATION → 抛异常。
-> 下文 §1/§2 中 cloud_path 相关行保留为历史决策记录,当前实现已不含该路径。
+> ⚠️ **2026-09-29 全天变更记录(按时间序)**
+> ① 上半日:云端路径(cloud_path)退役——owner 决策"MuseCloud 不绑定不转发",
+> `:core:remote` / MuseRemoteProvider / CloudPathBackend / 设置页云端开关删除。
+> ② 下半日:云端档以**基座直连 BYO** 语义回归(Sprint 57)——owner 澄清三模型
+> 架构叙事(基座 v40 设计中 online LLM 是 **primary 主力**,"cache → 端侧 → 云端"
+> 是降级链顺序而非重要性排序),且鸿元基座 `adapters/llm` 可设备直连厂商,
+> 无需任何中间转发方。GAP-1.5:`RegisterHybridDispatcher` remote 槽接真 provider
+> (用户 BYO api_key + 确认模型名);Muse 端 `HongyuanRemoteProvider` 经
+> `HybridComplete` C-ABI 消费。**云端档默认关闭 opt-in,PRIVATE 永远 OFFLINE**;
+> OFFLINE_FIRST = cache → local → remote(端侧先行,本地 miss/error 落云端主力)。
+> 下文 §1/§2 中 cloud_path 相关行保留为历史决策记录,当前实现以 GAP-1.5 直连为准。
 
 ---
 
@@ -17,8 +23,9 @@
 输入 → 意图/复杂度粗判
  ├─ 快速路径(fast_path): 本地 llama.cpp(Qwen2.5-1.5B-Instruct 起步)
  ├─ 编排路径(orchestration_path): 鸿元 AgentRun(工具调用/多步规划/记忆读写)
- └─ 云端路径(cloud_path): 【2026-09-29 退役】MuseCloud 转发方案作废,不实现
-规则: 断网全本地可用;PRIVATE 人格只走端侧(结构性保证:应用内无推理 HTTP 通道)
+ └─ 云端路径(cloud_path): 【Sprint 57 回归·基座直连】用户 BYO key + 确认模型名,
+    设备直连厂商(不经 MuseCloud);默认关,PRIVATE 禁用
+规则: 断网全本地可用;PRIVATE 人格只走端侧(双层防御:OFFLINE 槽位序 + provider 首行检查)
 ```
 
 ---

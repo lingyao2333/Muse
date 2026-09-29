@@ -311,6 +311,17 @@ internal interface HongyuanV45Native : Library {
     // UnregisterHybridDispatcher:无参,反注册 dispatcher
     fun HongyuanSDK_UnregisterHybridDispatcher(handle: Long): Int
 
+    // ============ GAP-1.5 remote BYO 直连(2026-09-29) ============
+
+    // New:创建 SDK instance,返回 opaque uint64 handle(0=失败)
+    // RegisterHybridDispatcher 需要有效 handle(handleToSDK 校验)
+    fun HongyuanSDK_New(apiKey: String, baseURL: String): Long
+
+    // HybridComplete:进程级 default dispatcher(首个已注册)执行一次 dispatch。
+    // prefix="hybrid:online-only" + mode=1 强制走 remote 档(GAP-1.5 真 provider)。
+    // 返回 owned JSON cstring:{output, source, latency_ms, from_cache, from_local, from_online}
+    fun HongyuanSDK_HybridComplete(prefix: String, input: String, mode: Int): Pointer?
+
     // ============ Sprint 22 memory.go 补 1 个 ============
 
     // MemoryGetByID:单 string entryID,返回单条 entry JSON

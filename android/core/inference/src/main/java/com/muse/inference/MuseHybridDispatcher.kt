@@ -16,17 +16,17 @@
 //      fast_path / orchestration / cloud 三路降级由 Muse `InferenceRouter.fallback()`
 //      管理,不在鸿元 dispatcher 层。
 //
-//   3. **MuseCacheProvider / MuseLocalProvider 是 Muse 端业务**:
-//      cache 用 Room MemoryItem Top-K、local 用 MuseLocalProvider(llama.cpp)
-//      — 都是 Muse 业务逻辑,无法直接暴露给鸿元 Go-side dispatcher。
+//   3. **MuseCacheProvider / MuseLocalProvider / HongyuanRemoteProvider 是 Muse 端业务**:
+//      cache 用 Room MemoryItem Top-K、local 用 MuseLocalProvider(llama.cpp)、
+//      remote 经基座 GAP-1.5 真 provider 直连厂商(用户 BYO key)。
 //
 // 因此本类保持 Muse 自实现,与 GAP-1 C-ABI(在 `HongyuanV45Native.kt` 中保留声明
-// 以满足黄金契约面 70 export 完整,但 Muse 端**不实际调用**)。
+// 以满足黄金契约面 78 export 完整,remote 档经 HybridComplete C-ABI 实际使用)。
 //
-// 2026-09-29 决策:云端推理档整体退役(MuseCloud 不再绑定/转发 LLM),
-// remote provider(:core:remote / MuseRemoteProvider)删除。dispatcher 只剩
-// cache → local 两 provider,推理全走端侧。HybridMode 枚举保留对齐鸿元
-// `sdkshared/hybrid.go` 协议值,但各模式在纯本地 dispatcher 下行为一致。
+// 云端档沿革:2026-09-29 上半日随"MuseCloud 不绑定不转发"决策退役
+// (:core:remote / MuseRemoteProvider 删除);同日下半日以**基座直连 BYO**
+// 语义回归——用户自填厂商 key + 确认模型名,推理流量设备直连厂商,
+// 不经任何中间转发方。HybridMode 枚举保留对齐鸿元 `sdkshared/hybrid.go`。
 //
 // 详细 SOP 见 docs/Muse-鸿元-双向联调-CABI-SOP.md §3.3。
 
@@ -45,7 +45,7 @@ import kotlinx.coroutines.flow.flow
 /**
  * Muse 端 HybridDispatcher
  *
- * 持有两个 provider(cache / local)+ HybridMode 调度逻辑
+ * 持有 cache / local / remote 三 provider(2026-09-29 云端档回归:基座直连 BYO)
  *
  * 短期:Muse 内部调度(本类)
  * 长期:等鸿元 GAP-1 上线 → 改注入到鸿元 SDK HybridDispatcher,本类变成薄壳
@@ -54,6 +54,7 @@ import kotlinx.coroutines.flow.flow
 class MuseHybridDispatcher @Inject constructor(
     private val cacheProvider: MuseCacheProvider,
     private val localProvider: MuseLocalProvider,
+    private val remoteProvider: HongyuanRemoteProvider,
 ) {
     /**
      * 同步调度入口
@@ -96,12 +97,15 @@ class MuseHybridDispatcher @Inject constructor(
     }
 
     /**
-     * provider 顺序(云端档退役后 cache → local 是唯一链路;
-     * [mode] 保留协议对齐,不再产生路由差异)
+     * provider 顺序(对齐基座 v40 hybrid mode 矩阵):
+     *   OFFLINE:cache → local(PRIVATE/断网,禁云)
+     *   其它:cache → local → remote(offline-first,云端档可用时本地先行)
+     * remote 不可用(用户未启用/未配置/.so 未加载)时被 available() 门禁自然跳过
      */
-    @Suppress("UNUSED_PARAMETER")
-    private fun providerOrder(mode: Int): List<HongyuanHybridProvider> =
-        listOf(cacheProvider, localProvider)
+    private fun providerOrder(mode: Int): List<HongyuanHybridProvider> = when (mode) {
+        HybridMode.OFFLINE.value -> listOf(cacheProvider, localProvider)
+        else -> listOf(cacheProvider, localProvider, remoteProvider)
+    }
 
     /**
      * 当前 dispatcher 状态(UI 显示用)
@@ -111,6 +115,8 @@ class MuseHybridDispatcher @Inject constructor(
         cacheName = cacheProvider.name(),
         localAvailable = localProvider.available(),
         localName = localProvider.name(),
+        remoteAvailable = remoteProvider.available(),
+        remoteName = remoteProvider.name(),
     )
 }
 
@@ -133,4 +139,6 @@ data class DispatcherStatus(
     val cacheName: String,
     val localAvailable: Boolean,
     val localName: String,
+    val remoteAvailable: Boolean,
+    val remoteName: String,
 )

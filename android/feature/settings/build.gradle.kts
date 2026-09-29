@@ -33,6 +33,7 @@ dependencies {
     implementation(project(":core:crypto"))
     implementation(project(":core:hongyuan"))
     implementation(project(":core:local"))
+    implementation(project(":core:inference"))
     implementation(libs.androidx.datastore.preferences) // Sprint 52: RSI 调度开关持久化
     implementation(project(":feature:sync"))
     implementation(project(":core:designsystem"))

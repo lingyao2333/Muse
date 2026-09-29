@@ -17,21 +17,16 @@
 //   3. 重新计算 sha256 并替换下方 <sha256>
 //   4. commit "build: bump hongyuan-sdk.aar to <new sha256 prefix>"
 //
-// 当前版本(v45.32-sprint28.1, 2026-09-18):
-//   - Sprint 28.1 PluginManager 接入 PluginEntry C-ABI:
-//     HongyuanSDK_GetPluginEntry 走 PluginManager 路径,允许外部 plugin 替换默认 entry
-//   - sdkshared/plugin_manager.go (174 行): PluginManager 单例 + RegisterExternal/Get/Reset
-//   - sdkshared/plugin_manager_test.go (242 行): 9 个 unit test (default/external/concurrent)
-//   - sdkshared/default_plugin.go: 加 pluginEntryEnvelopeJSONFor(任意 Plugin) helper
-//     Type: "builtin" (DefaultPlugin) / "external" (其他 Plugin)
-//   - sdkshared/mobile.go: GetActivePlugin() 替代 NewDefaultPlugin() 直调
+// 当前版本(v45.32-gap1.5-remote-byo, 2026-09-29):
+//   - GAP-1.5 hybrid dispatcher remote 槽真 provider:用户 BYO api_key 直连厂商 LLM
+//     (openai-compat / deepseek / anthropic / ollama 免 key;echo 向后兼容回退)
+//   - dispatcherProviderConfig 加 api_key 字段;RegisterHybridDispatcher 注册进内存
+//   - dispatcherConfigOutput 加 remote_real 观测字段
+//   - sdkshared/hybrid_remote_provider_test.go 契约测试(工厂矩阵 + httptest 端到端 + 防泄漏)
 //   - 78 C-ABI exports(数量不变)
-//   - jni/arm64-v8a/libhongyuan-sdk.so: 9.7M
-//   - jni/x86_64/libhongyuan-sdk.so: 20.2M
-//   - SHA256: 59b7636d17d50473e8fcd086b01219ed831eb1a850e3d651574b9f73403591fa
+//   - SHA256: 10e05400c074d6096b5131119760ef140552d094cb14991753a4c55d7c49279d
 //
 // 历史版本:
-//   - v45.32-sprint27.7 (2026-09-18): sha256 = b991cd971a5aff8238019de4ea974a70b8ae0ca66dc12c719b42d50f6244572e
-//   - v45.32-sprint27-cloud-push (2026-09-17): sha256 = 540182d1c40d71f5130955720c6ecb396a08e3ae8ba3e9c5d0fe1bc2da27cd9b
-//   - v45.30 (2026-09-15 Sprint 26.5): sha256 = 4f22efa461eedf587945188babf1f4ee4e7a5c0641fa2beb8db033206ce474b4
-59b7636d17d50473e8fcd086b01219ed831eb1a850e3d651574b9f73403591fa  hongyuan-sdk.aar
+//   - v45.32-sprint28.1 (2026-09-18): sha256 = 59b7636d17d50473e8fcd086b01219ed831eb1a850e3d651574b9f73403591fa
+
+10e05400c074d6096b5131119760ef140552d094cb14991753a4c55d7c49279d  hongyuan-sdk.aar

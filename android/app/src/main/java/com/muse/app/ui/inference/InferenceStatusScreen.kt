@@ -112,6 +112,11 @@ fun InferenceStatusScreen(
                 Spacer(Modifier.height(8.dp))
                 ProviderStatusCard("Cache (记忆 Top-K 缓存)", s.cacheName, s.cacheAvailable)
                 ProviderStatusCard("Local (本地 LLM 推理)", s.localName, s.localAvailable)
+                ProviderStatusCard(
+                    "Remote (云端直连 · 用户 BYO key)",
+                    s.remoteName,
+                    s.remoteAvailable,
+                )
             }
 
             Spacer(Modifier.height(12.dp))
@@ -126,10 +131,10 @@ fun InferenceStatusScreen(
                 Column(modifier = Modifier.padding(16.dp)) {
                     Text("调度模式 (HybridMode)", style = MaterialTheme.typography.titleMedium)
                     Spacer(Modifier.height(8.dp))
-                    Text("当前:OFFLINE(纯端侧推理,数据不出设备)", style = MaterialTheme.typography.bodyMedium)
+                    Text("当前:OFFLINE_FIRST(端侧先行;云端档启用时在线主力承接)", style = MaterialTheme.typography.bodyMedium)
                     Spacer(Modifier.height(4.dp))
-                    Text("• 调度链:cache → local(端侧两层)", style = MaterialTheme.typography.bodySmall)
-                    Text("• 云端档已退役(2026-09-29):应用内不存在推理 HTTP 通道", style = MaterialTheme.typography.bodySmall)
+                    Text("• 调度链:cache → local → remote(基座 v40 hybrid 矩阵)", style = MaterialTheme.typography.bodySmall)
+                    Text("• 云端档:用户 BYO key 直连厂商(默认关;PRIVATE 永远禁用)", style = MaterialTheme.typography.bodySmall)
                 }
             }
 
