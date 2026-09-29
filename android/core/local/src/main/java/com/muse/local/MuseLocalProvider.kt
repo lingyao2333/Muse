@@ -74,7 +74,17 @@ class MuseLocalProvider @Inject constructor(
                 "$sys\n<用户>$userContent <AI>",
                 addSpecial = false,
             )
-            model.contains("tinyllama", ignoreCase = true) || model.contains("llama", ignoreCase = true) ->
+            // TinyLlama-Chat 用 Zephyr 格式(官方 model card),不是 Llama2 [INST] ——
+            // Sprint 55 曾按文件名含 "llama" 套 [INST] <<SYS>>,实测模型复读模板
+            // 片段(输出以 <<SYS>> 开头)+ 复读正文;Zephyr 格式才是其训练分布
+            model.contains("tinyllama", ignoreCase = true) -> PromptSpec(
+                "<|system|>\n$sys</s>\n" +
+                    "<|user|>\n$userContent</s>\n" +
+                    "<|assistant|>\n",
+                addSpecial = true,
+            )
+            // 其余 Llama2 系(真 Llama2/Llama3 之外)退回 [INST] 模板
+            model.contains("llama", ignoreCase = true) ->
                 PromptSpec(
                     "[INST] <<SYS>>\n$sys\n<</SYS>>\n\n$userContent [/INST]",
                     addSpecial = true,

@@ -270,8 +270,19 @@ Java_com_muse_llama_MuseLlamaRuntime_nativeComplete(
     // Sprint 51:每次调用构建采样链,temperature 参数真正生效
     // (原实现全局链固定 temp=0.7,complete(temperature) 一直被忽略;
     //  固定种子 42 保证同 prompt 结果可复现)
+    // Sprint 56 反复读双保险,必须在 top_k/top_p 之前对 logits 生效:
+    //   1. penalties:repeat 1.1 / n_prev 64 —— 压高频 token 重复
+    //   2. DRY(dry_multiplier 0.8 / base 1.75 / allowed 2):专治"带变化元素的
+    //      序列复读"(实测 tinyllama 数数循环 "1. 12+34=46 / 2. 12+34 是 46 / …",
+    //      行首数字递增让 penalties 窗口内 token 持续变化,repeat penalty 失效)。
+    //      seq_breakers 故意不含 "\n" —— 跨行复读恰是要惩罚的模式
     llama_sampler_chain_params sparams = llama_sampler_chain_default_params();
     llama_sampler * smpl = llama_sampler_chain_init(sparams);
+    const char * dryBreakers[] = {".", ":", "!", "?", "\"", "*"};
+    llama_sampler_chain_add(smpl, llama_sampler_init_dry(
+        llama_model_get_vocab(g_model), 0.8f, 1.75f, 2, 64, dryBreakers, 6));
+    llama_sampler_chain_add(smpl, llama_sampler_init_penalties(
+        llama_n_vocab(llama_model_get_vocab(g_model)), 64, 1.1f, 0.0f, 0.0f));
     llama_sampler_chain_add(smpl, llama_sampler_init_top_k(40));
     llama_sampler_chain_add(smpl, llama_sampler_init_top_p(0.9f, 1));
     llama_sampler_chain_add(smpl, llama_sampler_init_temp(temperature));

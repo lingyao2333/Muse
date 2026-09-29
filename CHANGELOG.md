@@ -6,6 +6,22 @@
 
 ## [Unreleased]
 
+### 🔄 Sprint 56 — 修回复复读:采样链反复读双保险 + tinyllama Zephyr 模板(owner 反馈)(2026-09-29)
+
+**owner 反馈**:Sprint 55 e2e 出现重复回复("12 + 34 是 46" ×30 + `<<SYS>>` 泄漏)。
+
+**根因两个**:
+1. **JNI 采样链无任何反反复读机制**(仅 top-k 40 / top-p 0.9 / temp / dist)——弱模型对已生成内容复读无阻力;
+2. **tinyllama 被套错 chat template**:按文件名含 "llama" 套 Llama2 `[INST] <<SYS>>`,但 TinyLlama-Chat 官方训练分布是 **Zephyr 格式**(`<|system|>/<|user|>/<|assistant|>` + `</s>`,已从 GGUF 内嵌 chat_template 元数据证实)——模板错配导致模型复读模板片段(输出以 `<<SYS>>` 开头)。
+
+**修复**(`muse_llama_jni.cpp` + `MuseLocalProvider.kt`):
+1. 采样链前置双保险(必须在 top_k/top_p 前对 logits 生效):`llama_sampler_init_dry`(multiplier 0.8 / base 1.75 / allowed 2 / last_n 64;seq_breakers 故意不含 `\n`,跨行复读恰是目标模式)+ `llama_sampler_init_penalties`(n_prev 64 / repeat 1.1)。DRY 专治"带变化元素的序列复读"(行首数字递增绕过 penalties 窗口的数数循环)
+2. tinyllama 分支改 Zephyr 格式;真 Llama2 系仍走 `[INST]`
+
+**e2e 验证(emulator-5554,`sprint56-antirepetition-qwen.png`)**:默认模型 Qwen2.5-1.5B + 反反复读采样链,FAST_PATH 回复干净单行 "12 + 34 = 46" ✅(零复读、零模板泄漏、AI 生成水印 + FAST_PATH 徽标正常)。tinyllama 在双保险下精确复读被打散但仍有变体交替(1.1B 模型质量上限,仅作验证模型,默认模型 Qwen2.5 不受影响)。
+
+**Pitfall 固化**:GGUF 文件名 ≠ 模型家族模板(名字含 llama 不代表 Llama2 模板);模板以 GGUF 元数据 `tokenizer.chat_template` 为准(head -c 3M | strings 可提取)。
+
 ### 🗑️ Sprint 55 — 云端推理档整体退役:Muse 推理全走端侧(owner 决策)(2026-09-29)
 
 **owner 决策**:MuseCloud 不再绑定/转发 LLM(此前 Sprint 42 "透明代理 + `/api/v1/chat/completions` 端点待建" 路线作废,MuseCloud 端 chat endpoint 永不实现);Muse 推理全走端侧,MuseCloud 仅保留账号/设备鉴权 + cifr 加密同步 + 推送(模型分发)角色。
