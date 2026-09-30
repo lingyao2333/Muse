@@ -25,6 +25,20 @@
 
 **隐私叙事(最终版)**:cache(零延迟)→ 端侧 distill → 云端主力大模型(BYO 直连);云端档默认关闭 opt-in,PRIVATE 人格永不参与(槽位序 + provider 双层防御);key 仅存本机 Keystore,流量不经中间方。
 
+### 🧩 Sprint 58 — 模型设置完备性 P1/P2:应用内下载 + 缺模型横幅 + 来源角标(owner 确认)(2026-09-30)
+
+**owner 发起**:回头检查"本地/云端模型能否在设置界面直接配置完全"——审查确认云端 BYO 闭环,本地档三缺口 + 两处完善度问题,本 sprint 修毕。
+
+**P1①应用内下载模型**:`LocalModelManager.downloadFromUrl` 从 stub 转正(OkHttp 流式 + 进度;.part 临时文件原子重命名;大小校验;失败清理);模型页新增"下载推荐模型"卡(Qwen2.5-1.5B / TinyLlama-1.1B 预设 chips + 可编辑 URL + 进度显示),完成自动激活、重启生效。
+
+**P1②缺模型横幅**:聊天页置顶三态横幅 —— NEEDS_SETUP(本地缺失+云端未启,明确告知"消息将由占位服务回答"+ 去设置按钮)/ CLOUD_COVERING(本地缺位但云端已启)/ NONE。`MuseLocalProvider` 新增响应式 `loadedState: StateFlow<Boolean>`(init/loadModel/unload 维护)驱动横幅自动消隐 —— 首版用 `isLoaded()` 非响应式调用导致加载完成后横幅卡住,e2e 中抓出修正。
+
+**P1③来源角标**:`MessageEntity`/`Message` 加 `source` 列(DB 3→4,MIGRATION_3_4 ALTER TABLE,旧行 NULL 兼容);`append` 透传 `InferenceResponse.source`;气泡角标渲染"path · source"映射("FAST_PATH · 本地" / "云端直连")——用户首次能看出每条消息是谁答的。
+
+**P2**:推理状态页 GGUF 卡接真数据(替换永久"tinyllama 未下载"硬编码:当前加载态 + 模型清单);模型页"当前加载"行(区分选中 ≠ 已加载);主设置页 AI 模型行文案更新。
+
+**e2e(emulator-5554)**:NEEDS_SETUP 横幅实测(`sprint58-banner-needs-setup.png`);下载流 105MB 假模型经 adb reverse mock 全程 Done+自动选中;真 Qwen 激活后气泡角标 "FAST_PATH · 本地" + 模型徽标 "qwen2.5-1.5b · 本地"(`sprint58-final-check.png`);加载后横幅自动消失(响应式修复验证)。
+
 ### 🎨 Sprint 57.1 — 修 launcher 图标白盘方块:bitmap wrapper 回归标准 adaptive-icon(owner 反馈)(2026-09-29)
 
 **owner 反馈**:"说好的圆形呢" —— dock 图标渲染为 白色圆盘 + 缩小的方形 tile + 启动器描边环。

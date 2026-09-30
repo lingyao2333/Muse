@@ -36,7 +36,14 @@ data class ModelSettingsUiState(
     val models: List<LocalModelManager.ModelFileInfo> = emptyList(),
     val selectedModelName: String? = null,
     val toast: String? = null,
+    /** Sprint 58:当前已解析并加载的模型(null=无可用模型) */
+    val activeModelName: String? = null,
+    /** Sprint 58:本地 llama.cpp 是否已就绪 */
+    val localLoaded: Boolean = false,
 )
+
+/** 推荐模型预设(Sprint 58;URL 可编辑,失败如实显示) */
+data class ModelPreset(val label: String, val url: String, val note: String)
 
 /** BYO 云端档表单状态(apiKey 输入只在内存,不回显已存 key) */
 data class ByoCloudForm(
@@ -56,21 +63,57 @@ class ModelSettingsViewModel @Inject constructor(
     private val manager: LocalModelManager,
     private val byoStore: ByoCloudConfigStore,
     private val remoteProvider: HongyuanRemoteProvider,
+    private val localProvider: com.muse.local.MuseLocalProvider,
 ) : ViewModel() {
 
     private val toastFlow = MutableStateFlow<String?>(null)
 
+    val presets = listOf(
+        ModelPreset(
+            label = "Qwen2.5-1.5B(默认 · 中文强)",
+            url = "https://hf-mirror.com/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/main/qwen2.5-1.5b-instruct-q4_k_m.gguf",
+            note = "~1.1GB · llama.cpp v0.4.0 已验证",
+        ),
+        ModelPreset(
+            label = "TinyLlama-1.1B(轻量)",
+            url = "https://hf-mirror.com/TheBloke/TinyLlama-1.1B-Chat-v1.0-GGUF/resolve/main/tinyllama-1.1b-chat-v1.0.Q4_K_M.gguf",
+            note = "~0.67GB · 4GB+ RAM 设备",
+        ),
+    )
+
     val uiState: StateFlow<ModelSettingsUiState> = combine(
         manager.selectedModelName,
+        manager.downloadState,
+        localProvider.loadedState,
         toastFlow,
-    ) { selected, toast ->
+    ) { selected, _, loaded, toast ->
         val models = manager.listModels().map { it.copy(isSelected = it.name == selected) }
         ModelSettingsUiState(
             models = models,
             selectedModelName = selected,
             toast = toast,
+            activeModelName = manager.activeModelName.value,
+            localLoaded = loaded,
         )
     }.stateIn(viewModelScope, SharingStarted.Eagerly, ModelSettingsUiState())
+
+    val downloadState: StateFlow<LocalModelManager.DownloadState> = manager.downloadState
+
+    /** Sprint 58:应用内下载 GGUF(完成自动激活) */
+    fun startDownload(url: String) {
+        if (url.isBlank()) {
+            toastFlow.value = "✗ 请先填写模型 URL"
+            return
+        }
+        viewModelScope.launch {
+            manager.downloadFromUrl(url)
+                .onSuccess { info ->
+                    manager.setSelectedModel(info.name)
+                    toastFlow.value = "✓ 已下载并激活 ${info.name}(重启应用生效)"
+                }
+                .onFailure { toastFlow.value = "✗ 下载失败: ${it.message}" }
+        }
+    }
 
     private val _byoForm = MutableStateFlow(
         ByoCloudForm(

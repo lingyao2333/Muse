@@ -61,6 +61,8 @@ data class Message(
     val tokensUsed: Int? = null,
     /** 实际走的推理路径(ASSISTANT 消息才有,记录路由决策便于调试) */
     val inferencePath: String? = null,
+    /** 实际命中的 provider 类别(ASSISTANT 消息才有:local / cache / remote-hongyuan) */
+    val source: String? = null,
     /** 记忆键列表(本条消息触发的记忆写入) */
     val memoryKeys: List<String> = emptyList(),
 )

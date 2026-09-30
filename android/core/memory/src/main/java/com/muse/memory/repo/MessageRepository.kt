@@ -33,6 +33,7 @@ class MessageRepository @Inject constructor(
         contentType: ContentType = ContentType.TEXT,
         tokensUsed: Int? = null,
         inferencePath: String? = null,
+        source: String? = null,
         memoryKeys: List<String> = emptyList(),
     ): Message {
         val entity = MessageEntity(
@@ -44,6 +45,7 @@ class MessageRepository @Inject constructor(
             createdAt = System.currentTimeMillis(),
             tokensUsed = tokensUsed,
             inferencePath = inferencePath,
+            source = source,
             memoryKeys = memoryKeys,
         )
         messageDao.upsert(entity)
@@ -84,6 +86,7 @@ class MessageRepository @Inject constructor(
         createdAt = createdAt,
         tokensUsed = tokensUsed,
         inferencePath = inferencePath,
+        source = source,
         memoryKeys = memoryKeys,
     )
 }

@@ -23,6 +23,7 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
 
 /**
@@ -122,12 +123,16 @@ class MuseLocalProvider @Inject constructor(
 
     // ====== 以下方法保留 Phase F 兼容(FastPathBackend 直接调) ======
 
+    /** Sprint 58:加载态响应式流(横幅/设置页"当前加载"行用;init/loadModel/unload 维护) */
+    private val _loadedState = kotlinx.coroutines.flow.MutableStateFlow(false)
+    val loadedState: kotlinx.coroutines.flow.StateFlow<Boolean> = _loadedState.asStateFlow()
+
     suspend fun init() {
         withContext(Dispatchers.IO) { llama.init() }
     }
 
     suspend fun loadModel(modelPath: String): Boolean =
-        withContext(Dispatchers.IO) { llama.loadModel(modelPath) }
+        withContext(Dispatchers.IO) { llama.loadModel(modelPath).also { _loadedState.value = it } }
 
     /**
      * 旧 API 兼容(返回原始字符串,FastPathBackend 短路径还在用)
@@ -138,7 +143,10 @@ class MuseLocalProvider @Inject constructor(
     fun isLoaded(): Boolean = llama.isLoaded()
 
     suspend fun unload() {
-        withContext(Dispatchers.IO) { llama.unload() }
+        withContext(Dispatchers.IO) {
+            llama.unload()
+            _loadedState.value = false
+        }
     }
 
     fun defaultModelPath(): String = "${context.filesDir.absolutePath}/models/${LocalModelManager.DEFAULT_MODEL_NAME}"

@@ -40,12 +40,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.muse.designsystem.MuseSettingCard
+import com.muse.local.LocalModelManager
 import com.muse.designsystem.MuseSettingRow
 
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
@@ -91,6 +93,7 @@ fun ModelSettingsScreen(
                 SectionHeader("本地模型", "端侧推理 · 数据不出设备 · 离线可用")
             }
             item { LocalModelsSection(state, viewModel) { pickFile.launch(arrayOf("*/*")) } }
+            item { DownloadSection(viewModel) }
             item {
                 SectionHeader("云端模型(直连 BYO)", "设备直连厂商 · key 仅存本机 · 默认关闭")
             }
@@ -107,6 +110,18 @@ private fun LocalModelsSection(
     onImportClick: () -> Unit,
 ) {
     MuseSettingCard(title = "本地模型 (${state.models.size} 个)", titleColor = MaterialTheme.colorScheme.primary) {
+        // Sprint 58:当前已加载模型(与"选中"区分 —— 选中 ≠ 已加载)
+        MuseSettingRow(
+            label = "当前加载",
+            value = when {
+                state.localLoaded -> "${state.activeModelName ?: "?"} · 已就绪"
+                state.activeModelName != null -> "${state.activeModelName} · 未就绪(重启应用重试)"
+                else -> "无可用模型(导入或下载下方推荐)"
+            },
+            valueColor = if (state.localLoaded) MaterialTheme.colorScheme.primary
+                         else MaterialTheme.colorScheme.error,
+            showDivider = true,
+        )
         if (state.models.isEmpty()) {
             MuseSettingRow(
                 label = "models/ 目录为空",
@@ -270,3 +285,79 @@ private fun PrivacyHint() {
         )
     }
 }
+
+// ── Sprint 58:应用内下载 GGUF ────────────────────────────────────────
+
+@Composable
+private fun DownloadSection(viewModel: ModelSettingsViewModel) {
+    val download by viewModel.downloadState.collectAsState()
+    var url by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf("") }
+
+    MuseSettingCard(title = "下载推荐模型", titleColor = MaterialTheme.colorScheme.secondary) {
+        Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                viewModel.presets.forEach { preset ->
+                    FilterChip(
+                        selected = url == preset.url,
+                        onClick = { url = preset.url },
+                        label = { Text(preset.label) },
+                    )
+                }
+            }
+            presetNote(url, viewModel)?.let {
+                Text(
+                    text = it,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(vertical = 2.dp),
+                )
+            }
+            OutlinedTextField(
+                value = url,
+                onValueChange = { url = it },
+                label = { Text("模型 GGUF 直链 URL") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Spacer(Modifier.height(8.dp))
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                OutlinedButton(
+                    onClick = { viewModel.startDownload(url) },
+                    enabled = download !is LocalModelManager.DownloadState.Running,
+                ) { Text(if (download is LocalModelManager.DownloadState.Running) "下载中…" else "下载") }
+                when (val d = download) {
+                    is LocalModelManager.DownloadState.Running -> Text(
+                        text = "${(d.progress * 100).toInt()}%  ${d.downloadedBytes / 1_000_000}MB" +
+                            (if (d.totalBytes > 0) " / ${d.totalBytes / 1_000_000}MB" else ""),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                    is LocalModelManager.DownloadState.Failed -> Text(
+                        text = "✗ ${d.message}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                    is LocalModelManager.DownloadState.Done -> Text(
+                        text = "✓ ${d.fileName}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                    LocalModelManager.DownloadState.Idle -> {}
+                }
+            }
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = "下载完成自动激活;重启应用后生效。也可用上方「选择文件」从本机导入。",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+private fun presetNote(url: String, viewModel: ModelSettingsViewModel): String? =
+    viewModel.presets.firstOrNull { it.url == url }?.note

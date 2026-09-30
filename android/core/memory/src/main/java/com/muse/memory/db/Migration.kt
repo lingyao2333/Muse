@@ -65,3 +65,18 @@ val MIGRATION_2_3 = object : Migration(2, 3) {
         db.execSQL("CREATE INDEX IF NOT EXISTS idx_memory_trust_status ON memory_items(trust_status)")
     }
 }
+
+/**
+ * Migration 3 → 4:Sprint 58 消息来源列
+ *
+ * messages 加 1 列:
+ *   source TEXT — 实际命中的 provider 类别(local / cache / remote-hongyuan),
+ *                 UI 气泡角标"谁答的"用;inferencePath 只记路由决策不记命中档
+ *
+ * 旧行 source 为 NULL(历史消息未知来源,UI 显示时不追加角标)。
+ */
+val MIGRATION_3_4 = object : Migration(3, 4) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE messages ADD COLUMN source TEXT")
+    }
+}

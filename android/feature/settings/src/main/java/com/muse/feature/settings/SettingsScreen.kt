@@ -167,7 +167,7 @@ fun SettingsScreen(
                     // Sprint 41: AI 模型设置(本地 GGUF + 远程推理)
                     MuseSettingRow(
                         label = "AI 模型",
-                        value = "本地 + 远程配置",
+                        value = "本地 GGUF + 云端直连 BYO",
                         valueColor = MaterialTheme.colorScheme.primary,
                         showDivider = true,
                         trailing = {

@@ -41,6 +41,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -58,9 +59,12 @@ fun InferenceStatusScreen(
     viewModel: InferenceStatusViewModel = hiltViewModel(),
 ) {
     var status by remember { mutableStateOf<DispatcherStatus?>(null) }
+    var ggufInfo by remember { mutableStateOf(GgufInfo()) }
 
     LaunchedEffect(Unit) {
-        viewModel.status.collect { status = it }
+        // 两个无限 collect 必须并行(顺序挂起会让第二个永远收不到)
+        launch { viewModel.status.collect { status = it } }
+        launch { viewModel.ggufInfo.collect { ggufInfo = it } }
     }
 
     Scaffold(
@@ -140,7 +144,8 @@ fun InferenceStatusScreen(
 
             Spacer(Modifier.height(12.dp))
 
-            // GGUF 模型
+            // GGUF 模型(Sprint 58:接真实状态,替换原硬编码文案)
+            val gguf = ggufInfo
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 colors = CardDefaults.cardColors(
@@ -150,8 +155,33 @@ fun InferenceStatusScreen(
                 Column(modifier = Modifier.padding(16.dp)) {
                     Text("GGUF 模型管理", style = MaterialTheme.typography.titleMedium)
                     Spacer(Modifier.height(8.dp))
-                    Text("tinyllama-1.1b-chat-v1.0.Q4_K_M.gguf (~0.7 GB)", style = MaterialTheme.typography.bodyMedium)
-                    Text("状态:未下载(本地推理不可用)", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.outline)
+                    if (gguf.models.isEmpty()) {
+                        Text(
+                            "未检测到模型 —— 设置 → AI 模型 可导入或下载",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    } else {
+                        Text(
+                            text = when {
+                                gguf.isLoaded -> "当前加载:${gguf.activeModelName ?: "?"} · 已就绪"
+                                gguf.activeModelName != null ->
+                                    "当前解析:${gguf.activeModelName} · 未加载(重启应用重试)"
+                                else -> "未加载任何模型"
+                            },
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = if (gguf.isLoaded) MaterialTheme.colorScheme.primary
+                                    else MaterialTheme.colorScheme.error,
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        gguf.models.forEach { m ->
+                            Text(
+                                text = "${m.name}  (${m.sizeBytes / 1_000_000} MB)",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.outline,
+                            )
+                        }
+                    }
                 }
             }
         }

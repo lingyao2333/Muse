@@ -35,6 +35,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
@@ -52,6 +53,8 @@ class ChatViewModel @Inject constructor(
     private val keyProvider: DatabaseKeyProvider,
     private val biometricGate: BiometricGate,
     localModelManager: com.muse.local.LocalModelManager,
+    private val localProvider: com.muse.local.MuseLocalProvider,
+    byoStore: com.muse.local.ByoCloudConfigStore,
 ) : ViewModel() {
 
     // ---- Persona 状态 ----
@@ -66,6 +69,28 @@ class ChatViewModel @Inject constructor(
                 ?: "本地模型"
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), "本地模型")
+
+    /**
+     * Sprint 58:本地档不可用横幅状态
+     *
+     * - 本地模型未就绪(无模型文件 / 加载失败)且云端直连未启用 → 需要用户介入:
+     *   消息会静默落 ORCHESTRATION echo(mock),必须引导去设置页
+     * - 本地未就绪但云端已启用 → 云端主力承接,横幅降级为"仅本地缺位"提示(不误导)
+     */
+    enum class LocalTierBanner { NONE, NEEDS_SETUP, CLOUD_COVERING }
+
+    val localTierBanner: StateFlow<LocalTierBanner> = combine(
+        localModelManager.activeModelName,
+        localProvider.loadedState,
+        byoStore.config,
+    ) { active, loaded, byo ->
+        val localReady = active != null && loaded
+        when {
+            localReady -> LocalTierBanner.NONE
+            byo.enabled -> LocalTierBanner.CLOUD_COVERING
+            else -> LocalTierBanner.NEEDS_SETUP
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), LocalTierBanner.NONE)
 
     // ---- 当前活跃 session id ----
     private val _currentSessionId = MutableStateFlow<String?>(null)
@@ -199,13 +224,14 @@ class ChatViewModel @Inject constructor(
                 val response = inferenceRouter.route(request)
                 _lastResponse.value = response
 
-                // 3) 写 assistant 消息(含 path + tokens + 触发的记忆 keys)
+                // 3) 写 assistant 消息(含 path + source + tokens + 触发的记忆 keys)
                 messageRepository.append(
                     sessionId = sessionId,
                     role = MessageRole.ASSISTANT,
                     content = response.content,
                     tokensUsed = response.tokensUsed,
                     inferencePath = response.path.name,
+                    source = response.source,
                     memoryKeys = response.memoryKeysWritten,
                 )
 

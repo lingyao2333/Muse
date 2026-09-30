@@ -80,6 +80,7 @@ import com.muse.designsystem.LockMode
 import com.muse.designsystem.MuseChatBubble
 import com.muse.designsystem.MuseLockedCard
 import com.muse.memory.crypto.PassphraseKeyWrapper
+import com.muse.protocol.Message
 import com.muse.protocol.MessageRole
 import kotlinx.coroutines.launch
 
@@ -98,6 +99,7 @@ fun ChatScreen(
     val isGenerating by viewModel.isGenerating.collectAsState()
     val currentSessionId by viewModel.currentSessionId.collectAsState()
     val modelChip by viewModel.modelChip.collectAsState()
+    val localTierBanner by viewModel.localTierBanner.collectAsState()
     // Sprint 52:待删除会话(非 null 时显示确认弹窗)
     var pendingDeleteSession by remember { mutableStateOf<com.muse.protocol.Session?>(null) }
     val error by viewModel.error.collectAsState()
@@ -370,11 +372,25 @@ fun ChatScreen(
             },
             containerColor = MaterialTheme.colorScheme.background,
         ) { padding ->
+            Column(modifier = Modifier.fillMaxSize().padding(padding)) {
+            // Sprint 58:本地档不可用横幅(引导去设置,避免静默 echo mock 误导用户)
+            when (localTierBanner) {
+                ChatViewModel.LocalTierBanner.NEEDS_SETUP -> ModelMissingBanner(
+                    text = "未检测到可用本地模型,消息将由占位服务回答。" +
+                        "请到 设置 → AI 模型 导入/下载 GGUF,或启用云端直连。",
+                    onOpenSettings = onOpenSettings,
+                )
+                ChatViewModel.LocalTierBanner.CLOUD_COVERING -> ModelMissingBanner(
+                    text = "本地模型未就绪;云端直连已启用,消息将由云端主力承接。",
+                    onOpenSettings = onOpenSettings,
+                    actionLabel = "查看设置",
+                )
+                ChatViewModel.LocalTierBanner.NONE -> {}
+            }
             LazyColumn(
                 state = listState,
                 modifier = Modifier
-                    .fillMaxSize()
-                    .padding(padding),
+                    .fillMaxSize(),
                 contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
@@ -402,9 +418,10 @@ fun ChatScreen(
                     MuseChatBubble(
                         text = msg.content,
                         isUser = msg.role == MessageRole.USER,
-                        source = msg.inferencePath?.takeIf { it.isNotBlank() },
+                        source = messageBadge(msg),
                     )
                 }
+            }
             }
         }
     }
@@ -572,4 +589,55 @@ private fun ChatInputBar(
             }
         }
     }
+}
+
+// ── Sprint 58:本地档不可用横幅 + 消息角标 ──────────────────────────
+
+/**
+ * 本地档不可用时置顶横幅:
+ * - NEEDS_SETUP:本地缺失 + 云端未启用,消息会落 echo 占位,必须引导配置
+ * - CLOUD_COVERING:本地缺位但云端直连已启用,提示 informational
+ */
+@Composable
+private fun ModelMissingBanner(
+    text: String,
+    onOpenSettings: () -> Unit,
+    actionLabel: String = "去设置",
+) {
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceVariant,
+        shape = RoundedCornerShape(12.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 4.dp),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.padding(start = 12.dp, top = 4.dp, bottom = 4.dp, end = 4.dp),
+        ) {
+            Text(
+                text = text,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f),
+            )
+            TextButton(onClick = onOpenSettings) { Text(actionLabel) }
+        }
+    }
+}
+
+/**
+ * 气泡角标:路由路径 + 实际命中档("FAST_PATH · 本地")。
+ * 历史消息无 source(旧列 NULL)时只显示 path,行为与 Sprint 58 之前一致。
+ */
+private fun messageBadge(msg: Message): String? {
+    val path = msg.inferencePath?.takeIf { it.isNotBlank() }
+    val src = when (msg.source) {
+        "local" -> "本地"
+        "cache" -> "缓存"
+        "remote-hongyuan" -> "云端直连"
+        null, "" -> null
+        else -> msg.source
+    }
+    return listOfNotNull(path, src).joinToString(" · ").takeIf { it.isNotBlank() }
 }

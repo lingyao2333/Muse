@@ -147,9 +147,59 @@ class LocalModelManager @Inject constructor(
         }
     }
 
-    /** URL 流式下载到 models 目录(OkHttp,带进度回调)— Sprint 41 暂禁 */
-    suspend fun downloadFromUrl(url: String): Result<ModelFileInfo> =
-        Result.failure(UnsupportedOperationException("URL 下载暂未启用,请用「选择文件」从本机导入"))
+    /**
+     * URL 流式下载到 models 目录(Sprint 58 启用;Sprint 41-57 为 stub)
+     *
+     * - 文件名取 URL 末段(URL 解码),非 .gguf 后缀自动补
+     * - 先写 .part 临时文件,完成后原子重命名;失败清理残留
+     * - 进度经 [downloadState] 暴露(Running/Done/Failed)
+     * - 校验:Content-Length/实际字节数 ≥ MIN_MODEL_BYTES
+     */
+    suspend fun downloadFromUrl(url: String): Result<ModelFileInfo> = withContext(Dispatchers.IO) {
+        val name = url.substringBefore('?').substringAfterLast('/')
+            .let { runCatching { java.net.URLDecoder.decode(it, "UTF-8") }.getOrDefault(it) }
+            .ifBlank { "downloaded-${System.currentTimeMillis()}.gguf" }
+            .let { if (it.endsWith(".gguf")) it else "$it.gguf" }
+        val dest = File(modelsDir, name)
+        val part = File(modelsDir, "$name.part")
+        runCatching {
+            _downloadState.value = DownloadState.Running(0f, 0, -1)
+            val client = okhttp3.OkHttpClient.Builder()
+                .connectTimeout(java.time.Duration.ofSeconds(20))
+                .readTimeout(java.time.Duration.ofSeconds(60))
+                .build()
+            client.newCall(okhttp3.Request.Builder().url(url.trim()).build()).execute().use { resp ->
+                require(resp.isSuccessful) { "HTTP ${resp.code}(检查 URL / 网络)" }
+                val body = resp.body ?: error("空响应")
+                val total = body.contentLength()
+                require(total <= 0L || total >= MIN_MODEL_BYTES) { "文件过小($total B),不是有效模型" }
+                var copied = 0L
+                var lastReport = 0L
+                body.byteStream().use { input ->
+                    part.outputStream().use { out ->
+                        val buf = ByteArray(DEFAULT_BUFFER_SIZE * 32)
+                        while (true) {
+                            val n = input.read(buf)
+                            if (n < 0) break
+                            out.write(buf, 0, n)
+                            copied += n
+                            if (total > 0 && copied - lastReport >= 1_000_000) {
+                                lastReport = copied
+                                _downloadState.value = DownloadState.Running(copied.toFloat() / total, copied, total)
+                            }
+                        }
+                    }
+                }
+                require(copied >= MIN_MODEL_BYTES) { "下载不完整($copied B)" }
+                check(part.renameTo(dest)) { "重命名失败" }
+                _downloadState.value = DownloadState.Done(dest.name)
+                ModelFileInfo(dest.name, dest.length(), isSelected = false)
+            }
+        }.onFailure {
+            part.delete()
+            _downloadState.value = DownloadState.Failed(it.message ?: "下载失败")
+        }
+    }
 
     suspend fun deleteModel(name: String): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {

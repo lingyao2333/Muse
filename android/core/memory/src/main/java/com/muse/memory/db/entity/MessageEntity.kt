@@ -58,6 +58,9 @@ data class MessageEntity(
     @ColumnInfo(name = "inference_path")
     val inferencePath: String? = null,
 
+    @ColumnInfo(name = "source")
+    val source: String? = null,
+
     @ColumnInfo(name = "memory_keys")
     val memoryKeys: List<String> = emptyList(),
 )
