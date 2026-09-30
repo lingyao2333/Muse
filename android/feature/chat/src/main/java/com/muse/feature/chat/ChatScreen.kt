@@ -122,8 +122,12 @@ fun ChatScreen(
         }
     }
 
-    LaunchedEffect(messages.size) {
-        if (messages.isNotEmpty()) listState.animateScrollToItem(messages.size - 1)
+    LaunchedEffect(messages) {
+        // Sprint 58.1:滚动目标 = LazyColumn 里最后一条消息的 item 序号。
+        // index 0 是"今天"日期头,消息项整体 +1 —— 旧代码 messages.size - 1
+        // 恰好停在倒数第二条,最新一问一答永远在屏幕外(e2e 实测踩中)。
+        // 以 messages 列表本身为 key:每次 DB 发射(追加/切换会话)都滚到底。
+        if (messages.isNotEmpty()) listState.animateScrollToItem(messages.size)
     }
 
     ModalNavigationDrawer(

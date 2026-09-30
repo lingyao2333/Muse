@@ -14,7 +14,7 @@ plugins {
 android {
     namespace = "com.muse.feature.settings"
     compileSdk = 35
-    defaultConfig { minSdk = 26 }
+    defaultConfig { minSdk = 33 } // Sprint 58.1 对齐 app(经 :core:inference→:core:local→:core:llama 引入 minSdk 33 依赖)
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17

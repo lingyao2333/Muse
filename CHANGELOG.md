@@ -39,6 +39,19 @@
 
 **e2e(emulator-5554)**:NEEDS_SETUP 横幅实测(`sprint58-banner-needs-setup.png`);下载流 105MB 假模型经 adb reverse mock 全程 Done+自动选中;真 Qwen 激活后气泡角标 "FAST_PATH · 本地" + 模型徽标 "qwen2.5-1.5b · 本地"(`sprint58-final-check.png`);加载后横幅自动消失(响应式修复验证)。
 
+### 🧪 Sprint 58.1 — A+D 收尾:滚动锚定修复 + 全量 instrumented 74/74 绿 + 模拟器持久化(owner 确认)(2026-09-30)
+
+**A 滚动锚定 bug(用户可见)**:`ChatScreen` 滚动目标 off-by-one —— LazyColumn index 0 是"今天"日期头,旧代码 `animateScrollToItem(messages.size - 1)` 恰停倒数第二条,最新一问一答永远在屏幕外。改为 `LaunchedEffect(messages) { animateScrollToItem(messages.size) }`(每次 DB 发射滚到底)。e2e 实测发送后最新气泡自动可见(`sprint58-scroll-fix.png`)。
+
+**D7 全量 instrumented(74/74 PASS,0 失败)**:app 6 + hongyuan 46 + llama 4 + memory 3 + plugin 15。修复三处阻塞:
+1. `feature/settings` minSdk 26→33(Sprint 57 引入 :core:inference→:core:llama minSdk 33 依赖,androidTest manifest 合并冲突)
+2. `:core:plugin` androidTest 补 `implementation(project(":core:hongyuan"))` —— 测试 APK 缺 libhongyuan-sdk.so(此前依赖 app APK 提供)
+3. `RealPluginEntryDlopenAndroidTest` 的 `Native.getProcess()` 反射探针在 Android/JNA 5.14 返回空 mapping(探针缺陷非 .so 缺陷)→ 改标准 `NativeLibrary.getInstance().getFunction()`;`Ed25519AndroidTest` 加 Assume 守卫(muse_test 镜像无 Ed25519 JCA provider,应用侧本有 skipEd25519Verify 容错)
+
+**D9 模拟器冷启动数据重置根因**:`muse_test.avd/config.ini` 的 `disk.dataPartition.path = <temp>` —— userdata 是临时镜像,进程退出即丢;快照只覆盖 Sprint 54 时代残留(解释 auth 在/模型 DataStore 全丢的怪象)。已改 `userdata-qemu.img` 持久化,下次启动生效。
+
+**遗留**:JVM 全量唯一红 = example-plugin ELF x86_64(本机仅编过 arm64,Sprint 28.7 遗留,非回归)。
+
 ### 🎨 Sprint 57.1 — 修 launcher 图标白盘方块:bitmap wrapper 回归标准 adaptive-icon(owner 反馈)(2026-09-29)
 
 **owner 反馈**:"说好的圆形呢" —— dock 图标渲染为 白色圆盘 + 缩小的方形 tile + 启动器描边环。

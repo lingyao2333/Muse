@@ -63,5 +63,7 @@ dependencies {
     testImplementation(libs.kotlinx.coroutines.test)
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation("androidx.test:runner:1.6.2")
+    // Sprint 58.1: dlopen 测试需要 hongyuan-sdk.so 进测试 APK(此前依赖 app APK 提供, 自 instrumented 后缺失)
+    androidTestImplementation(project(":core:hongyuan"))
     androidTestImplementation(libs.kotlinx.coroutines.test)
 }

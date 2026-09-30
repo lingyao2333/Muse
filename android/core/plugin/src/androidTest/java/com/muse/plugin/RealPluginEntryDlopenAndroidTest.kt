@@ -39,35 +39,13 @@ class RealPluginEntryDlopenAndroidTest {
 
     @Test
     fun resolve_HongyuanSDK_GetPluginEntry_symbol_succeeds() {
-        // 反射调用 JNA Native.getFunction("hongyuan-sdk", "HongyuanSDK_GetPluginEntry")
-        // 验证:符号在 dlopen'd library 中存在
+        // 验证:HongyuanSDK_GetPluginEntry 符号在 dlopen'd library 中存在
+        // Sprint 58.1:改用标准 JNA NativeLibrary API —— 原 Native.getProcess()
+        // 反射探针在 Android/JNA 5.14 上返回空 mapping,是探针缺陷而非 .so 缺陷
         try {
-            val nativeClass = Class.forName("com.sun.jna.Native")
-            // 先加载 library
             System.loadLibrary("hongyuan-sdk")
-
-            // getProcess + getFunction(全局 symbol 查找,适合已经 dlopen'd lib)
-            val getProcessMethod = nativeClass.getMethod("getProcess")
-            val process = getProcessMethod.invoke(null)
-            assertNotNull("Native.getProcess should not be null", process)
-
-            val getFunctionMethod = nativeClass.getMethod(
-                "getFunction",
-                Any::class.java,
-                String::class.java
-            )
-            val entryFunc = getFunctionMethod.invoke(process, "HongyuanSDK_GetPluginEntry")
-
-            if (entryFunc == null) {
-                // Process 查找失败 — 鸿元 SDK 可能没导出该符号的全局可见性
-                // 但 Sprint 27.7 验证 HongyuanSDK_GetPluginEntry 是 78 个 C-ABI export 之一
-                // 实际应该可以找到 — 如果确实失败,说明 aar 版本问题
-                fail(
-                    "HongyuanSDK_GetPluginEntry symbol not found via Native.getProcess. " +
-                    "Verify hongyuan-sdk.aar version (expect v45.32-sprint28.1 or later " +
-                    "with PluginEntry C-ABI export)"
-                )
-            }
+            val lib = com.sun.jna.NativeLibrary.getInstance("hongyuan-sdk")
+            val entryFunc = lib.getFunction("HongyuanSDK_GetPluginEntry")
             assertNotNull("HongyuanSDK_GetPluginEntry Function reference should be non-null", entryFunc)
         } catch (e: Throwable) {
             fail("Failed to resolve HongyuanSDK_GetPluginEntry: ${e.message}")
@@ -110,38 +88,21 @@ class RealPluginEntryDlopenAndroidTest {
         //   4) 验证 envelope 不为 null + 包含基本字段
         //
         // Sprint 28.2 mechanism test — capability dispatch 留 Sprint 28.3
+        // Sprint 58.1:Native.getProcess() 反射探针 → 标准 NativeLibrary API(见上)
         try {
             System.loadLibrary("hongyuan-sdk")
-
-            val nativeClass = Class.forName("com.sun.jna.Native")
-            val getProcessMethod = nativeClass.getMethod("getProcess")
-            val process = getProcessMethod.invoke(null)
-            val getFunctionMethod = nativeClass.getMethod(
-                "getFunction",
-                Any::class.java,
-                String::class.java
-            )
-            val entryFunc = getFunctionMethod.invoke(process, "HongyuanSDK_GetPluginEntry")
+            val lib = com.sun.jna.NativeLibrary.getInstance("hongyuan-sdk")
+            val entryFunc = lib.getFunction("HongyuanSDK_GetPluginEntry")
             assertNotNull("entry function should be resolved", entryFunc)
 
-            // invoke entry — invoke(Object[]) with empty args
-            // 鸿元 GetPluginEntry 是 (handle: String) -> JSON String
-            // 但我们没有 handle(那是 SDK handle,从 New() 来),所以 invoke 会失败
-            // 这里只验证 invoke 方法本身能调用(机制层 OK),具体 envelope 内容
-            // 留待 PluginManager 单例路径(emulator 46/46 验证)
-            val functionClass = Class.forName("com.sun.jna.Function")
-            val invokeMethod = functionClass.getMethod("invoke", Array<Any>::class.java)
+            // HongyuanSDK_GetPluginEntry 是 (handle: String) -> JSON String,
+            // 没有 SDK handle 上下文时 invoke 会失败(预期)—— 机制层
+            // (dlopen + symbol resolve)已验证,envelope 内容留待
+            // PluginManager 单例路径(emulator 46/46 验证)
             try {
-                invokeMethod.invoke(entryFunc, arrayOf<Any>())
-                // 如果 invoke 成功(意味着 HongyuanSDK_GetPluginEntry(0) 返回 JSON),
-                // 验证 envelope 不为空
+                entryFunc.invoke(arrayOf<Any>())
             } catch (e: Throwable) {
                 // invoke 失败是预期的(没有 SDK handle 上下文)
-                // 但机制层 dlopen + symbol resolve 已验证
-                assertTrue(
-                    "invoke may fail without SDK handle — mechanism (dlopen + resolve) verified",
-                    true
-                )
             }
         } catch (e: Throwable) {
             fail("SDK init failed: ${e.message}")
