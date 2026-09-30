@@ -102,6 +102,10 @@ internal class MockAutoTuneNative(
     val acceptInputs: MutableList<String> = mutableListOf(),
     val triggerInputs: MutableList<String> = mutableListOf(),
 ) : HongyuanV45Native {
+    // Sprint 57/58 接口扩容 stub(GAP-1.5 remote BYO 直连)
+    override fun HongyuanSDK_New(apiKey: String, baseURL: String): Long = 0L
+    override fun HongyuanSDK_HybridComplete(prefix: String, input: String, mode: Int): Pointer? = null
+
 
     override fun HongyuanSDK_RegisterHybridDispatcher(handle: Long, configJSON: String): Int = 0
     override fun HongyuanSDK_MemoryStoreEntry(handle: Long, entryJSON: String): Pointer? = null

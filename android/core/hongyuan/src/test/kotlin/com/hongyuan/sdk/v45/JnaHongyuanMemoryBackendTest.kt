@@ -302,6 +302,10 @@ internal class MockMemoryNative(
     val predicateConfigInputs: MutableList<String> = mutableListOf(),
     val predicateStatsCalls: MutableList<Unit> = mutableListOf(),
 ) : HongyuanV45Native {
+    // Sprint 57/58 接口扩容 stub(GAP-1.5 remote BYO 直连)
+    override fun HongyuanSDK_New(apiKey: String, baseURL: String): Long = 0L
+    override fun HongyuanSDK_HybridComplete(prefix: String, input: String, mode: Int): Pointer? = null
+
 
     private fun makePointer(s: String?, ptr: Pointer?): Pointer? {
         ptr?.let { return it }
