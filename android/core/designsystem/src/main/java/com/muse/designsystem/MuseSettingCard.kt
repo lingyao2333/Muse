@@ -85,14 +85,19 @@ fun MuseSettingRow(
                 color = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.weight(1f),
             )
-            if (trailing != null) {
-                trailing()
-            } else if (value != null) {
+            // Sprint 59.1 修复:原实现 trailing 与 value 二选一 ——
+            // 所有"值 + 尾部控件"组合的行(开关/按钮)value 被吞(RSI 状态、
+            // 开关档位文案、AI 模型行说明全部不显示)。改为两者并存。
+            if (value != null) {
                 Text(
                     text = value,
                     style = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
                     color = valueColor,
+                    modifier = Modifier.padding(end = 8.dp),
                 )
+            }
+            if (trailing != null) {
+                trailing()
             }
         }
         if (showDivider) {
