@@ -97,6 +97,70 @@ class MuseHybridDispatcher @Inject constructor(
     }
 
     /**
+     * Sprint 59 GAP-1.6:真·流式调度。
+     *
+     * 按 providerOrder 依次尝试:
+     *  - StreamCapableProvider(云端直连档)→ 真·增量流
+     *  - 其余 provider(cache/local)→ 单发(一次 Delta + Completed)
+     *  - 首个产生输出的 provider 胜出;流中失败时已输出部分按 Completed 下发
+     *    (保持 UI/记忆一致),未输出则降级下一 provider。
+     */
+    fun dispatchStreamEvents(request: HybridRequest): Flow<StreamUpdate> = flow {
+        for (provider in providerOrder(request.mode)) {
+            if (!provider.available()) continue
+
+            val streamFlow = (provider as? StreamCapableProvider)?.streamChunks(request)
+            if (streamFlow != null) {
+                val start = System.currentTimeMillis()
+                val sb = StringBuilder()
+                try {
+                    streamFlow.collect { chunk ->
+                        sb.append(chunk)
+                        emit(StreamUpdate.Delta(chunk))
+                    }
+                    emit(StreamUpdate.Completed(InferenceResponse(
+                        path = InferencePath.FAST_PATH,
+                        content = sb.toString(),
+                        tokensUsed = 0,
+                        inferenceTimeMs = System.currentTimeMillis() - start,
+                        source = "remote-hongyuan",
+                    )))
+                    return@flow
+                } catch (e: Throwable) {
+                    if (sb.isNotEmpty()) {
+                        emit(StreamUpdate.Completed(InferenceResponse(
+                            path = InferencePath.FAST_PATH,
+                            content = sb.toString(),
+                            tokensUsed = 0,
+                            inferenceTimeMs = System.currentTimeMillis() - start,
+                            source = "remote-hongyuan",
+                        )))
+                        return@flow
+                    }
+                    continue
+                }
+            }
+
+            val response = try {
+                provider.complete(request)
+            } catch (e: Throwable) {
+                null
+            }
+            if (response is HybridResponse.Success) {
+                emit(StreamUpdate.Delta(response.output))
+                emit(StreamUpdate.Completed(InferenceResponse(
+                    path = InferencePath.FAST_PATH,
+                    content = response.output,
+                    tokensUsed = 0,
+                    inferenceTimeMs = response.latencyMs.toLong(),
+                    source = response.source,
+                )))
+                return@flow
+            }
+        }
+    }
+
+    /**
      * provider 顺序(对齐基座 v40 hybrid mode 矩阵):
      *   OFFLINE:cache → local(PRIVATE/断网,禁云)
      *   其它:cache → local → remote(offline-first,云端档可用时本地先行)

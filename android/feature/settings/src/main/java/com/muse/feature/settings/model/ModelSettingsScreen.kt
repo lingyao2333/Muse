@@ -228,6 +228,11 @@ private fun CloudByoSection(form: ByoCloudForm, viewModel: ModelSettingsViewMode
                     onClick = { viewModel.testByoConnection() },
                     enabled = !form.testing,
                 ) { Text(if (form.testing) "测试中…" else "测试连接") }
+                if (form.hasKey) {
+                    OutlinedButton(onClick = { viewModel.clearApiKey() }) {
+                        Text("清除 Key", color = MaterialTheme.colorScheme.error)
+                    }
+                }
             }
             form.testMessage?.let {
                 Text(
@@ -329,6 +334,11 @@ private fun DownloadSection(viewModel: ModelSettingsViewModel) {
                     onClick = { viewModel.startDownload(url) },
                     enabled = download !is LocalModelManager.DownloadState.Running,
                 ) { Text(if (download is LocalModelManager.DownloadState.Running) "下载中…" else "下载") }
+                if (download is LocalModelManager.DownloadState.Running) {
+                    OutlinedButton(onClick = { viewModel.cancelDownload() }) {
+                        Text("取消", color = MaterialTheme.colorScheme.error)
+                    }
+                }
                 when (val d = download) {
                     is LocalModelManager.DownloadState.Running -> Text(
                         text = "${(d.progress * 100).toInt()}%  ${d.downloadedBytes / 1_000_000}MB" +

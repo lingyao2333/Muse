@@ -39,6 +39,11 @@ internal class MockHongyuanV45Native(
     var decideResponsePointerOwned: Boolean = true,
     val capturedInputs: MutableList<String> = mutableListOf(),
 ) : HongyuanV45Native {
+    // Sprint 59 GAP-1.6 流式接口 stub
+    override fun HongyuanSDK_HybridCompleteStreamStart(prefix: String, input: String, mode: Int): Int = -2
+    override fun HongyuanSDK_HybridCompleteStreamNext(id: Int): Pointer? = null
+    override fun HongyuanSDK_HybridCompleteStreamEnd(id: Int): Int = 0
+
     // Sprint 57/58 接口扩容 stub(GAP-1.5 remote BYO 直连)
     override fun HongyuanSDK_New(apiKey: String, baseURL: String): Long = 0L
     override fun HongyuanSDK_HybridComplete(prefix: String, input: String, mode: Int): Pointer? = null

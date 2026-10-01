@@ -99,7 +99,19 @@ class ModelSettingsViewModel @Inject constructor(
 
     val downloadState: StateFlow<LocalModelManager.DownloadState> = manager.downloadState
 
-    /** Sprint 58:应用内下载 GGUF(完成自动激活) */
+    /** Sprint 59 C5:取消进行中的下载 */
+    fun cancelDownload() = manager.cancelDownload()
+
+/** Sprint 59 C5:清除已存 API key(云端档同步停用,避免无 key 的失效启用态) */
+    fun clearApiKey() {
+        byoStore.clearApiKey()
+        byoStore.setEnabled(false)
+        remoteProvider.invalidateRegistration()
+        updateByo { it.copy(hasKey = false, enabled = false, apiKeyInput = "", testPassed = false, testMessage = null) }
+        toastFlow.value = "已清除 API Key,云端档已停用"
+    }
+
+/** Sprint 58:应用内下载 GGUF(完成自动激活) */
     fun startDownload(url: String) {
         if (url.isBlank()) {
             toastFlow.value = "✗ 请先填写模型 URL"

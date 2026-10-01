@@ -100,6 +100,7 @@ fun ChatScreen(
     val currentSessionId by viewModel.currentSessionId.collectAsState()
     val modelChip by viewModel.modelChip.collectAsState()
     val localTierBanner by viewModel.localTierBanner.collectAsState()
+    val streamingText by viewModel.streamingText.collectAsState()
     // Sprint 52:待删除会话(非 null 时显示确认弹窗)
     var pendingDeleteSession by remember { mutableStateOf<com.muse.protocol.Session?>(null) }
     val error by viewModel.error.collectAsState()
@@ -128,6 +129,13 @@ fun ChatScreen(
         // 恰好停在倒数第二条,最新一问一答永远在屏幕外(e2e 实测踩中)。
         // 以 messages 列表本身为 key:每次 DB 发射(追加/切换会话)都滚到底。
         if (messages.isNotEmpty()) listState.animateScrollToItem(messages.size)
+    }
+
+    LaunchedEffect(streamingText) {
+        // Sprint 59:流式期间跟随滚动(instant,避免逐 chunk 动画卡顿)
+        if (streamingText != null && isGenerating) {
+            listState.scrollToItem(messages.size + 1)
+        }
     }
 
     ModalNavigationDrawer(
@@ -424,6 +432,12 @@ fun ChatScreen(
                         isUser = msg.role == MessageRole.USER,
                         source = messageBadge(msg),
                     )
+                }
+                // Sprint 59 C4:流式生成气泡(增量渲染;完成后并入消息列表)
+                if (streamingText != null && isGenerating) {
+                    item(key = "streaming") {
+                        MuseChatBubble(text = streamingText!!, isUser = false, source = null)
+                    }
                 }
             }
             }

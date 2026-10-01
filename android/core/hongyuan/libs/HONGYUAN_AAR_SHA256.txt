@@ -17,16 +17,16 @@
 //   3. 重新计算 sha256 并替换下方 <sha256>
 //   4. commit "build: bump hongyuan-sdk.aar to <new sha256 prefix>"
 //
-// 当前版本(v45.32-gap1.5-remote-byo, 2026-09-29):
+// 当前版本(v45.32-gap1.6-stream, 2026-09-30):
 //   - GAP-1.5 hybrid dispatcher remote 槽真 provider:用户 BYO api_key 直连厂商 LLM
 //     (openai-compat / deepseek / anthropic / ollama 免 key;echo 向后兼容回退)
 //   - dispatcherProviderConfig 加 api_key 字段;RegisterHybridDispatcher 注册进内存
 //   - dispatcherConfigOutput 加 remote_real 观测字段
 //   - sdkshared/hybrid_remote_provider_test.go 契约测试(工厂矩阵 + httptest 端到端 + 防泄漏)
 //   - 78 C-ABI exports(数量不变)
-//   - SHA256: 10e05400c074d6096b5131119760ef140552d094cb14991753a4c55d7c49279d
+//   - SHA256: 8f42777e125def0bd9f073325a18d2763dd573d99569c76097e7e927d763eba6
 //
 // 历史版本:
 //   - v45.32-sprint28.1 (2026-09-18): sha256 = 59b7636d17d50473e8fcd086b01219ed831eb1a850e3d651574b9f73403591fa
 
-10e05400c074d6096b5131119760ef140552d094cb14991753a4c55d7c49279d  hongyuan-sdk.aar
+8f42777e125def0bd9f073325a18d2763dd573d99569c76097e7e927d763eba6  hongyuan-sdk.aar

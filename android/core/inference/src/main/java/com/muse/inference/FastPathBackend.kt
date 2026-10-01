@@ -33,6 +33,8 @@ import com.muse.protocol.hongyuan.HybridRequest
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.withContext
 
 @Singleton
@@ -127,6 +129,66 @@ class FastPathBackend @Inject constructor(
             memoryKeysWritten = listOf(memoryKey),
             source = responseSource,  // "local" / "cache" / "remote" / "hybrid"
         )
+    }
+
+    /**
+     * Sprint 59:流式推理(云端档增量输出;cache/local 单发也统一走此路径)。
+     * 记忆取回/prompt 组装/记忆回写与 [infer] 完全一致。
+     */
+    fun inferStream(request: InferenceRequest): Flow<StreamUpdate> = flow {
+        val start = System.currentTimeMillis()
+
+        // 与 infer 相同的记忆取回 + prompt 组装(GAP-3 Workaround 锚点同款)
+        val memoryContext = withContext(Dispatchers.IO) {
+            memoryRepository.getTopBySalience(
+                personaId = personaKey(request.personaType),
+                minSalience = 0.3f,
+                limit = 5,
+            )
+        }
+        val prompt = buildPrompt(request, memoryContext)
+        val mode = when {
+            request.personaType == PersonaType.PRIVATE || request.isOffline -> HybridMode.OFFLINE
+            else -> HybridMode.OFFLINE_FIRST
+        }
+        val hybridRequest = HybridRequest(
+            prefix = "muse:fastpath",
+            prompt = prompt,
+            mode = mode.value,
+            personaId = personaKey(request.personaType),
+            isPrivate = request.personaType == PersonaType.PRIVATE,
+            temperature = 0.3f,
+        )
+
+        museHybridDispatcher.dispatchStreamEvents(hybridRequest).collect { ev ->
+            when (ev) {
+                is StreamUpdate.Delta -> emit(ev)
+                is StreamUpdate.Completed -> {
+                    val content = ev.response.content
+                    // 记忆回写(与 infer 同款,Sprint 51 对话语义)
+                    val memoryKey = "persona:${request.personaType.name}:user.message.${System.currentTimeMillis()}"
+                    withContext(Dispatchers.IO) {
+                        runCatching {
+                            memoryRepository.store(
+                                personaId = personaKey(request.personaType),
+                                key = memoryKey,
+                                value = "${request.input} → $content",
+                                salience = 0.5f,
+                                provenance = "fast_path",
+                            )
+                        }
+                    }
+                    emit(StreamUpdate.Completed(InferenceResponse(
+                        path = path,
+                        content = content,
+                        tokensUsed = estimateTokens(prompt) + estimateTokens(content),
+                        inferenceTimeMs = System.currentTimeMillis() - start,
+                        memoryKeysWritten = listOf(memoryKey),
+                        source = ev.response.source,
+                    )))
+                }
+            }
+        }
     }
 
     /**

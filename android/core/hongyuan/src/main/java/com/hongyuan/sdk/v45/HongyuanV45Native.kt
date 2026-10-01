@@ -322,6 +322,17 @@ internal interface HongyuanV45Native : Library {
     // 返回 owned JSON cstring:{output, source, latency_ms, from_cache, from_local, from_online}
     fun HongyuanSDK_HybridComplete(prefix: String, input: String, mode: Int): Pointer?
 
+    // ── GAP-1.6 流式(Sprint 59,轮询式契约,不用回调)──
+    // Start:起 remote 档流式,返回 stream id(>0);-1=无 dispatcher,-2=无流能力
+    fun HongyuanSDK_HybridCompleteStreamStart(prefix: String, input: String, mode: Int): Int
+
+    // Next:取下一个 chunk。JSON:{chunk, done, output?, latency_ms?, timeout?, error?}
+    // done=true 时 output = 全文(权威),chunk 停止;timeout=true 时可继续轮询
+    fun HongyuanSDK_HybridCompleteStreamNext(id: Int): Pointer?
+
+    // End:主动清理流注册;-1=未知 id
+    fun HongyuanSDK_HybridCompleteStreamEnd(id: Int): Int
+
     // ============ Sprint 22 memory.go 补 1 个 ============
 
     // MemoryGetByID:单 string entryID,返回单条 entry JSON

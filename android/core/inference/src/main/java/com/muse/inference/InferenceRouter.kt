@@ -16,6 +16,8 @@
 
 package com.muse.inference
 
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -72,6 +74,27 @@ class InferenceRouter @Inject constructor(
             complexity == Complexity.COMPLEX || request.requiresTools -> InferencePath.ORCHESTRATION_PATH
             else -> InferencePath.FAST_PATH
         }
+    }
+
+    /**
+     * Sprint 59:流式路由。FAST_PATH 走增量流(云端档真流式,cache/local 单发);
+     * 编排路径无流能力 → 单发包成流事件。fast path 全 miss 时按既有降级链
+     * 落 orchestration 单发。
+     */
+    fun routeStream(request: InferenceRequest): Flow<StreamUpdate> = flow {
+        val path = decide(request)
+        if (path == InferencePath.FAST_PATH) {
+            var completed = false
+            fastPath.inferStream(request).collect { ev ->
+                if (ev is StreamUpdate.Completed) completed = true
+                emit(ev)
+            }
+            if (completed) return@flow
+            // fast path 全 miss(无模型且云端不可用)→ 编排路径单发兜底
+        }
+        val resp = orchestrationPath.infer(request)
+        emit(StreamUpdate.Delta(resp.content))
+        emit(StreamUpdate.Completed(resp))
     }
 
     private fun backendFor(path: InferencePath): InferenceBackend? = when (path) {

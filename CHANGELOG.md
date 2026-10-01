@@ -39,6 +39,21 @@
 
 **e2e(emulator-5554)**:NEEDS_SETUP 横幅实测(`sprint58-banner-needs-setup.png`);下载流 105MB 假模型经 adb reverse mock 全程 Done+自动选中;真 Qwen 激活后气泡角标 "FAST_PATH · 本地" + 模型徽标 "qwen2.5-1.5b · 本地"(`sprint58-final-check.png`);加载后横幅自动消失(响应式修复验证)。
 
+### ⚡ Sprint 59 — C 包:云端流式 + P3 遗留包 + 徽标云端态(owner 确认)(2026-09-30)
+
+**C4 云端流式(跨仓 GAP-1.6)**:
+- GrandSource `8b625b4`:`hybrid_stream.go` 三 export(`HybridCompleteStreamStart/Next/End`,轮询式契约,规避 Go→binding 回调编排);`[DONE]` 汇总块 Content=权威全文,done JSON 只带 output;**顺带修复基座真 bug**:`adapters/llm/openai.go:454` SSE 解析 `line[:7] == "data: "` off-by-one("data: " 仅 6 字节,比较永假 → 所有事件被静默丢弃,**OpenAI 流式从未工作过**且无测试覆盖;anthropic 的写法本就正确);黄金面 78→81;httptest SSE 契约测试
+- AAR `v45.32-gap1.6-stream`(sha256 `8f42777e…ba6`)+ Muse 钉扎
+- Muse:`JnaHongyuanHybridDispatcherClient` 流式三方法;`HongyuanRemoteProvider` 实现 `StreamCapableProvider.streamChunks`(轮询循环,timeout 续轮,error 抛出降级);`MuseHybridDispatcher.dispatchStreamEvents`(StreamCapable 真·增量,cache/local 单发包成流事件,流中失败已输出部分按 Completed 下发);`InferenceRouter.routeStream`(fast 全 miss → 编排单发兜底);`FastPathBackend.inferStream`(记忆/prompt/回写与 infer 同源);ChatViewModel `streamingText` 流式收集 + ChatScreen 流式气泡 + 跟随滚动
+
+**C5 P3 遗留包**:已存 API Key 可清除(云端档同步停用);下载可取消(读循环旗标 + 取消按钮);导入/下载重名防护(不再静默覆盖);GGUF magic 校验(前 4 字节,导入+下载双点)
+
+**C6**:输入栏模型徽标反映云端档启用("qwen2.5 · +云端直连")
+
+**e2e(adb reverse SSE mock,`sprint59-stream-final.png`/`-mid.png`)**:BYO 配置 → 测试连接 → 启用 → 发消息 → mock 收到 `stream=True` + Bearer → 流式气泡增量渲染 → 最终 "【云端流式·e2e】model=test-model 配置成功" + "FAST_PATH · 云端直连" 角标落库。调试中修正 mock 自身的手写 chunked 帧问题(Go 服务端不转码,帧字节进 body;去除手写帧靠连接关闭语义)。
+
+**遗留**:旧空气泡为 mock 帧修复前的历史数据;真机(有外网)实测 hf-mirror 预设下载仍待做。
+
 ### 🧪 Sprint 58.1 — A+D 收尾:滚动锚定修复 + 全量 instrumented 74/74 绿 + 模拟器持久化(owner 确认)(2026-09-30)
 
 **A 滚动锚定 bug(用户可见)**:`ChatScreen` 滚动目标 off-by-one —— LazyColumn index 0 是"今天"日期头,旧代码 `animateScrollToItem(messages.size - 1)` 恰停倒数第二条,最新一问一答永远在屏幕外。改为 `LaunchedEffect(messages) { animateScrollToItem(messages.size) }`(每次 DB 发射滚到底)。e2e 实测发送后最新气泡自动可见(`sprint58-scroll-fix.png`)。

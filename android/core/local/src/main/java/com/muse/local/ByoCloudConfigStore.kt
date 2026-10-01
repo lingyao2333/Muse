@@ -91,6 +91,11 @@ class ByoCloudConfigStore @Inject constructor(
         }.getOrNull()
     }
 
+    /** Sprint 59 C5:清除已存 key(云端档自动停用由调用方 ViewModel 负责) */
+    fun clearApiKey() {
+        keyPrefs.edit().remove("ct").remove("iv").apply()
+    }
+
     private fun saveApiKey(plaintext: String?) {
         if (plaintext.isNullOrBlank()) {
             keyPrefs.edit().remove("ct").remove("iv").apply()

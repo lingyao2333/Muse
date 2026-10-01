@@ -33,12 +33,15 @@ import com.muse.protocol.hongyuan.HybridRequest
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.withContext
 
 @Singleton
 class HongyuanRemoteProvider @Inject constructor(
     private val store: ByoCloudConfigStore,
-) : HongyuanHybridProvider {
+) : HongyuanHybridProvider, StreamCapableProvider {
 
     /** native .so 加载与 SDK instance 惰性创建;失败(如无 lib)保持 null → 永远不可用 */
     private val client: JnaHongyuanHybridDispatcherClient? by lazy {
@@ -115,6 +118,31 @@ class HongyuanRemoteProvider @Inject constructor(
             runCatching { c.completeOnline(prompt)?.output ?: throw IllegalStateException("上游无响应") }
         }
     }
+
+    /**
+     * Sprint 59 GAP-1.6:增量输出流(基座轮询式流契约)
+     * 契约见 [StreamCapableProvider];异常即失败(dispatcher 降级)。
+     */
+    override fun streamChunks(request: com.muse.protocol.hongyuan.HybridRequest): Flow<String> =
+        flow {
+            if (request.isPrivate) return@flow
+            val c = client?.takeIf { it.available } ?: throw IllegalStateException("鸿元 SDK 未加载")
+            if (!ensureRegistered()) throw IllegalStateException("云端档未激活")
+            val id = c.streamStart(request.prompt)
+                ?: throw IllegalStateException("流式启动失败(基座无流能力或未注册)")
+            try {
+                while (true) {
+                    val r = withContext(Dispatchers.IO) { c.streamNext(id) }
+                        ?: throw IllegalStateException("流式中断(null)")
+                    if (r.error != null) throw IllegalStateException(r.error)
+                    if (r.timeout) continue
+                    if (r.done) return@flow
+                    if (r.chunk.isNotEmpty()) emit(r.chunk)
+                }
+            } finally {
+                withContext(Dispatchers.IO) { c.streamEnd(id) }
+            }
+        }.flowOn(Dispatchers.IO)
 
     private companion object {
         const val TAG = "HongyuanRemoteProvider"

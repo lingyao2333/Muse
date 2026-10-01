@@ -17,6 +17,7 @@ package com.muse.feature.chat
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.muse.inference.InferenceRequest
+import com.muse.inference.StreamUpdate
 import com.muse.inference.InferenceResponse
 import com.muse.inference.InferenceRouter
 import com.muse.memory.crypto.BiometricGate
@@ -61,14 +62,21 @@ class ChatViewModel @Inject constructor(
     val personaState: StateFlow<PersonaState> = personaEngine.observe()
 
     // ---- 输入栏模型徽标(Sprint 49:读实际解析到的模型,替代硬编码 "Qwen3.8-27B") ----
-    val modelChip: StateFlow<String> = localModelManager.activeModelName
-        .map { name ->
-            name?.removeSuffix(".gguf")
-                ?.replace(Regex("[-_]q4[_k]*_?m$", RegexOption.IGNORE_CASE), "")
-                ?.replace(Regex("[-_]instruct$", RegexOption.IGNORE_CASE), "")
-                ?: "本地模型"
-        }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), "本地模型")
+    // Sprint 59 C6:云端档启用时徽标追加 "+云端"(供用户一眼看到当前推理档位组合)
+    val modelChip: StateFlow<String> = combine(
+        localModelManager.activeModelName,
+        byoStore.config,
+    ) { name, byo ->
+        val base = name?.removeSuffix(".gguf")
+            ?.replace(Regex("[-_]q4[_k]*_?m$", RegexOption.IGNORE_CASE), "")
+            ?.replace(Regex("[-_]instruct$", RegexOption.IGNORE_CASE), "")
+            ?: "本地模型"
+        if (byo.enabled) "$base · +云端直连" else base
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), "本地模型")
+
+    // ---- Sprint 59 C4:流式输出缓冲(非 null 时 ChatScreen 渲染流式气泡) ----
+    private val _streamingText = MutableStateFlow<String?>(null)
+    val streamingText: StateFlow<String?> = _streamingText.asStateFlow()
 
     /**
      * Sprint 58:本地档不可用横幅状态
@@ -212,7 +220,7 @@ class ChatViewModel @Inject constructor(
                     content = text,
                 )
 
-                // 2) 调推理(路由决策由 InferenceRouter 处理;云端档 2026-09-29 退役)
+                // 2) 调推理(流式:Sprint 59 C4,云端档增量输出;cache/local 单发统一成流事件)
                 val request = InferenceRequest(
                     personaType = persona.type,
                     input = text,
@@ -221,7 +229,18 @@ class ChatViewModel @Inject constructor(
                     requiresMemory = true,
                     isOffline = false,         // TODO Phase D+: 用 ConnectivityManager 真实检测
                 )
-                val response = inferenceRouter.route(request)
+                _streamingText.value = ""
+                var final: InferenceResponse? = null
+                inferenceRouter.routeStream(request).collect { ev ->
+                    when (ev) {
+                        is StreamUpdate.Delta ->
+                            _streamingText.value = (_streamingText.value ?: "") + ev.text
+                        is StreamUpdate.Completed -> final = ev.response
+                    }
+                }
+                _streamingText.value = null
+                // 流全 miss(理论不可达,routeStream 内含编排兜底)→ 防御性回退非流式
+                val response = final ?: inferenceRouter.route(request)
                 _lastResponse.value = response
 
                 // 3) 写 assistant 消息(含 path + source + tokens + 触发的记忆 keys)

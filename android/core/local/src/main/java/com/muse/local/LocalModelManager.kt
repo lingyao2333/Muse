@@ -75,6 +75,9 @@ class LocalModelManager @Inject constructor(
     private val _downloadState = MutableStateFlow<DownloadState>(DownloadState.Idle)
     val downloadState: StateFlow<DownloadState> = _downloadState.asStateFlow()
 
+    /** Sprint 59 C5:下载取消旗标(读循环每块检查) */
+    private val downloadCancelled = java.util.concurrent.atomic.AtomicBoolean(false)
+
     /** 当前解析到的模型文件名(resolveModelPath 后更新;UI 徽标显示用) */
     private val _activeModelName = MutableStateFlow<String?>(null)
     val activeModelName: StateFlow<String?> = _activeModelName.asStateFlow()
@@ -139,10 +142,12 @@ class LocalModelManager @Inject constructor(
             } ?: "imported-${System.currentTimeMillis()}.gguf"
             val fileName = if (displayName.endsWith(".gguf")) displayName else "$displayName.gguf"
             val dest = File(modelsDir, fileName)
+            check(!dest.exists()) { "同名模型已存在: $fileName(请先在列表中删除)" }
             resolver.openInputStream(uri)?.use { input ->
                 dest.outputStream().use { out -> input.copyTo(out, DEFAULT_BUFFER_SIZE * 16) }
             } ?: error("无法打开所选文件")
             require(dest.length() >= MIN_MODEL_BYTES) { "文件过小(${dest.length()} B),不是有效模型" }
+            require(isGgufMagic(dest)) { "文件不是有效的 GGUF 模型(magic 校验失败)" }
             ModelFileInfo(dest.name, dest.length(), isSelected = false)
         }
     }
@@ -151,9 +156,10 @@ class LocalModelManager @Inject constructor(
      * URL 流式下载到 models 目录(Sprint 58 启用;Sprint 41-57 为 stub)
      *
      * - 文件名取 URL 末段(URL 解码),非 .gguf 后缀自动补
-     * - 先写 .part 临时文件,完成后原子重命名;失败清理残留
-     * - 进度经 [downloadState] 暴露(Running/Done/Failed)
-     * - 校验:Content-Length/实际字节数 ≥ MIN_MODEL_BYTES
+     * - 先写 .part 临时文件,完成后原子重命名;失败/取消清理残留
+     * - 进度经 [downloadState] 暴露(Running/Done/Failed);[cancelDownload] 可中断
+     * - 校验:大小 ≥ MIN_MODEL_BYTES + GGUF magic("GGUF" 前 4 字节)
+     * - 重名防护:目标已存在直接报错(不静默覆盖)
      */
     suspend fun downloadFromUrl(url: String): Result<ModelFileInfo> = withContext(Dispatchers.IO) {
         val name = url.substringBefore('?').substringAfterLast('/')
@@ -162,7 +168,9 @@ class LocalModelManager @Inject constructor(
             .let { if (it.endsWith(".gguf")) it else "$it.gguf" }
         val dest = File(modelsDir, name)
         val part = File(modelsDir, "$name.part")
+        downloadCancelled.set(false)
         runCatching {
+            check(!dest.exists()) { "同名模型已存在: $name(请先在列表中删除)" }
             _downloadState.value = DownloadState.Running(0f, 0, -1)
             val client = okhttp3.OkHttpClient.Builder()
                 .connectTimeout(java.time.Duration.ofSeconds(20))
@@ -179,6 +187,7 @@ class LocalModelManager @Inject constructor(
                     part.outputStream().use { out ->
                         val buf = ByteArray(DEFAULT_BUFFER_SIZE * 32)
                         while (true) {
+                            if (downloadCancelled.get()) throw IllegalStateException("已取消")
                             val n = input.read(buf)
                             if (n < 0) break
                             out.write(buf, 0, n)
@@ -191,6 +200,7 @@ class LocalModelManager @Inject constructor(
                     }
                 }
                 require(copied >= MIN_MODEL_BYTES) { "下载不完整($copied B)" }
+                require(isGgufMagic(part)) { "文件不是有效的 GGUF 模型(magic 校验失败)" }
                 check(part.renameTo(dest)) { "重命名失败" }
                 _downloadState.value = DownloadState.Done(dest.name)
                 ModelFileInfo(dest.name, dest.length(), isSelected = false)
@@ -200,6 +210,25 @@ class LocalModelManager @Inject constructor(
             _downloadState.value = DownloadState.Failed(it.message ?: "下载失败")
         }
     }
+
+    /** Sprint 59 C5:取消进行中的下载(读循环每块检查,抛"已取消") */
+    fun cancelDownload() {
+        downloadCancelled.set(true)
+    }
+
+    /** GGUF magic 校验:文件前 4 字节必须为 "GGUF" */
+    private fun isGgufMagic(f: File): Boolean = runCatching {
+        f.inputStream().use { ins ->
+            val b = ByteArray(4)
+            var n = 0
+            while (n < 4) {
+                val r = ins.read(b, n, 4 - n)
+                if (r < 0) break
+                n += r
+            }
+            n == 4 && String(b, Charsets.US_ASCII) == "GGUF"
+        }
+    }.getOrDefault(false)
 
     suspend fun deleteModel(name: String): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {

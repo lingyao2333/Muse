@@ -113,6 +113,55 @@ class JnaHongyuanHybridDispatcherClient private constructor(
         return s
     }
 
+    // ── GAP-1.6 流式(轮询式契约)──
+
+    /**
+     * 起 remote 档流式。
+     * @return stream id(>0);null = 无 dispatcher / 无流能力(echo 占位或未启用)
+     */
+    fun streamStart(input: String): Int? {
+        if (!available) return null
+        val id = native.HongyuanSDK_HybridCompleteStreamStart(
+            prefix = "hybrid:online-only",
+            input = input,
+            mode = 1,
+        )
+        return id.takeIf { it > 0 }
+    }
+
+    /**
+     * 取下一个 chunk(基座侧阻塞最长 30s)。
+     * 契约:done=true 时 output = 权威全文,chunk 停止;timeout=true 可继续轮询。
+     */
+    fun streamNext(id: Int): StreamNextResult? {
+        val json = readOwnedCString(native.HongyuanSDK_HybridCompleteStreamNext(id)) ?: return null
+        return runCatching { CFG_JSON.decodeFromString(StreamNextJson.serializer(), json) }
+            .map { StreamNextResult(chunk = it.chunk, done = it.done, output = it.output, latencyMs = it.latency_ms, timeout = it.timeout, error = it.error) }
+            .getOrNull()
+    }
+
+    /** 主动清理流(用户取消/异常路径);未知 id 返回 false */
+    fun streamEnd(id: Int): Boolean = available && native.HongyuanSDK_HybridCompleteStreamEnd(id) == 0
+
+    data class StreamNextResult(
+        val chunk: String,
+        val done: Boolean,
+        val output: String,
+        val latencyMs: Long,
+        val timeout: Boolean,
+        val error: String?,
+    )
+
+    @Serializable
+    private data class StreamNextJson(
+        val chunk: String = "",
+        val done: Boolean = false,
+        val output: String = "",
+        val latency_ms: Long = 0,
+        val timeout: Boolean = false,
+        val error: String? = null,
+    )
+
     @Serializable
     private data class SlotJson(
         val enabled: Boolean,
