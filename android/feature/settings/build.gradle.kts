@@ -15,6 +15,9 @@ android {
     namespace = "com.muse.feature.settings"
     compileSdk = 35
     defaultConfig { minSdk = 33 } // Sprint 58.1 对齐 app(经 :core:inference→:core:local→:core:llama 引入 minSdk 33 依赖)
+    testOptions {
+        unitTests.isReturnDefaultValues = true // JVM 单测:Log 等 framework 调用返回默认值
+    }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17

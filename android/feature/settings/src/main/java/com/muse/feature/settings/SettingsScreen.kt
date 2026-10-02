@@ -274,21 +274,21 @@ fun SettingsScreen(
                         MuseSettingRow(
                             label = "立即触发 RSI",
                             value = when (val s = rsiState) {
-                                is SettingsViewModel.RsiState.Idle -> "就绪"
-                                is SettingsViewModel.RsiState.Running -> "执行中..."
-                                is SettingsViewModel.RsiState.Success -> "✓ ${s.status}"
-                                is SettingsViewModel.RsiState.Failed -> "✗ ${s.reason}"
+                                is com.muse.feature.settings.rsi.RsiState.Idle -> "就绪"
+                                is com.muse.feature.settings.rsi.RsiState.Running -> "执行中..."
+                                is com.muse.feature.settings.rsi.RsiState.Success -> "✓ ${s.status}"
+                                is com.muse.feature.settings.rsi.RsiState.Failed -> "✗ ${s.reason}"
                             },
                             valueColor = when (rsiState) {
-                                is SettingsViewModel.RsiState.Success -> MaterialTheme.colorScheme.primary
-                                is SettingsViewModel.RsiState.Failed -> MaterialTheme.colorScheme.error
+                                is com.muse.feature.settings.rsi.RsiState.Success -> MaterialTheme.colorScheme.primary
+                                is com.muse.feature.settings.rsi.RsiState.Failed -> MaterialTheme.colorScheme.error
                                 else -> MaterialTheme.colorScheme.onSurfaceVariant
                             },
                             showDivider = false,
                             trailing = {
                                 Button(
                                     onClick = { viewModel.triggerRsiOnDemand() },
-                                    enabled = rsiState !is SettingsViewModel.RsiState.Running,
+                                    enabled = rsiState !is com.muse.feature.settings.rsi.RsiState.Running,
                                 ) {
                                     Text("立即 RSI")
                                 }

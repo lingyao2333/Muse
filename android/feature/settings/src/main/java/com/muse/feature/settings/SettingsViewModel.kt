@@ -17,6 +17,7 @@ package com.muse.feature.settings
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.muse.feature.settings.rsi.RSISchedulerService
+import com.muse.feature.settings.rsi.RsiState
 import com.muse.memory.crypto.BiometricGate
 import com.muse.memory.crypto.DatabaseKeyProvider
 import com.muse.memory.crypto.PassphraseKeyWrapper
@@ -46,7 +47,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import javax.inject.Inject
 
-private val Context.settingsDataStore by preferencesDataStore(name = "settings_prefs")
+internal val Context.settingsDataStore by preferencesDataStore(name = "settings_prefs")
 
 @HiltViewModel
 class SettingsViewModel @Inject constructor(
@@ -57,6 +58,7 @@ class SettingsViewModel @Inject constructor(
     private val keyProvider: DatabaseKeyProvider,
     private val biometricGate: BiometricGate,
     private val rsiScheduler: RSISchedulerService,
+    private val autoScheduler: com.muse.feature.settings.rsi.RSIAutoScheduler,
 ) : ViewModel() {
 
     val personaState: StateFlow<PersonaState> = personaEngine.observe()
@@ -93,8 +95,8 @@ class SettingsViewModel @Inject constructor(
     val events: SharedFlow<Event> = _events.asSharedFlow()
 
     /** Sprint 27 P0-1:触发鸿元 Scheduler RSI cycle (UI 按"立即 RSI"按钮) */
-    private val _rsiState = MutableStateFlow<RsiState>(RsiState.Idle)
-    val rsiState: StateFlow<RsiState> = _rsiState.asStateFlow()
+    // Sprint 59.2:状态迁移到 RSIAutoScheduler(手动/自动共用);VM 只读委托
+    val rsiState: StateFlow<RsiState> = autoScheduler.state
 
     /**
      * Sprint 52:RSI 调度是否开启(DataStore 持久化)。
@@ -120,30 +122,14 @@ class SettingsViewModel @Inject constructor(
 
     fun triggerRsiOnDemand() {
         if (!_rsiEnabled.value) return                  // Sprint 53:调度闸门,关闭时不出手
-        if (_rsiState.value is RsiState.Running) return  // 防双击
-        _rsiState.value = RsiState.Running
-        viewModelScope.launch {
-            val result = rsiScheduler.triggerOnDemand()
-            _rsiState.value = if (result.ok) {
-                RsiState.Success(result.reason, result.rawEnvelope)
-            } else {
-                RsiState.Failed(result.reason)
-            }
-            _events.tryEmit(Event.RsiTriggered(result.ok, result.reason))
-        }
+        autoScheduler.triggerManual()
     }
 
     fun resetRsiState() {
-        _rsiState.value = RsiState.Idle
+        autoScheduler.resetState()
     }
 
     /** Sprint 27 P0-1 RSI 触发状态机 */
-    sealed interface RsiState {
-        object Idle : RsiState
-        object Running : RsiState
-        data class Success(val status: String, val envelope: String?) : RsiState
-        data class Failed(val reason: String) : RsiState
-    }
 
     sealed interface Event {
         object BioEnabled : Event

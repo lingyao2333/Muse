@@ -35,6 +35,9 @@ import javax.inject.Inject
 @HiltAndroidApp
 class MuseApp : Application() {
 
+    @javax.inject.Inject
+    lateinit var rsiAutoScheduler: com.muse.feature.settings.rsi.RSIAutoScheduler
+
     @Inject lateinit var museLocal: MuseLocalProvider
     /** Sprint 41: 模型文件管理(选中文本/默认名/最大 gguf 解析) */
     @Inject lateinit var localModelManager: com.muse.local.LocalModelManager
@@ -64,6 +67,7 @@ class MuseApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        rsiAutoScheduler.start() // Sprint 59.2:RSI 自动调度(开关 ON 时)
         Log.i(TAG, "onCreate: MuseApp start (Phase F: llama.cpp integration)")
 
         // F 步(M5+):删掉原 SyncConfig.baseUrl = BuildConfig.MUSE_CLOUD_BASE_URL 赋值。
