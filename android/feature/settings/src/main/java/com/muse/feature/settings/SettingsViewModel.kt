@@ -122,7 +122,7 @@ class SettingsViewModel @Inject constructor(
 
     fun triggerRsiOnDemand() {
         if (!_rsiEnabled.value) return                  // Sprint 53:调度闸门,关闭时不出手
-        autoScheduler.triggerManual()
+        viewModelScope.launch { autoScheduler.triggerManual() }
     }
 
     fun resetRsiState() {

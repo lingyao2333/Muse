@@ -72,6 +72,24 @@ class RSISchedulerService @Inject constructor(
         }
     }
 
+    /**
+     * Sprint 59.3:daily 档(每 UTC 天一次,基座按当天是否已跑判定,
+     * 重复请求返 cooldown 软拒绝)—— RSIAutoScheduler 宿主观察循环用。
+     */
+    suspend fun triggerDaily(): TriggerResult =
+        withContext(Dispatchers.IO) {
+            try {
+                val envelope = autoTuneClient.triggerAutoTune("""{"mode":"daily"}""")
+                envelope?.let { parseEnvelope(it) } ?: TriggerResult(false, "鸿元未返回 envelope", null)
+            } catch (e: UnsatisfiedLinkError) {
+                System.err.println("[$TAG] JNA UnsatisfiedLinkError: ${e.message}")
+                TriggerResult(false, "鸿元 SDK 未加载", null)
+            } catch (e: Throwable) {
+                System.err.println("[$TAG] triggerDaily failed: ${e.message}")
+                TriggerResult(false, e.message ?: e.javaClass.simpleName, null)
+            }
+        }
+
     suspend fun triggerOnFeedback(iterationContext: String = "iterate-once"): TriggerResult =
         withContext(Dispatchers.IO) {
             try {

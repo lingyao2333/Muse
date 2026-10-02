@@ -1,21 +1,30 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright (c) 2026 Muse (灵犀) Project
 //
-// RSIAutoScheduler — RSI 自动调度(owner 反馈"RSI 应该是自动启动的",Sprint 59.2)
+// RSIAutoScheduler — RSI 自动调度(Sprint 59.3 对齐鸿元基座调度语义)
 //
-// 行为(开关 = 唯一闸门,与 Sprint 52/53 语义一致):
-//   1. 开关打开瞬间 → 立即触发一次 on_demand
-//   2. 开关保持开启 → 每 AUTO_INTERVAL_MS 重触发一次
-//      (基座 AutoTune 自带 cooldown/cap_hit 自节流,Muse 端高频触发是安全的)
-//   3. App 启动时开关已是 ON → 走 2 的首拍,即"自动启动"
-//   4. 开关关闭 → 循环取消,不再触发
+// 基座事实(core/learning/scheduler.go,读码确认):
+//   三种触发模式:OnDemand(显式)/ OnFeedback(反馈批次过阈值)/ Daily(每 UTC 天一次);
+//   三重守卫:重入锁 + 日 cap(默认 24)+ 最小间隔(默认 1min)——是保护上限,
+//   不是"定时该跑"的节拍器。基座 Scheduler "has no background goroutines":
+//   何时跑是**宿主**(Muse)的职责。
 //
-// 状态共享:RsiState 从 SettingsViewModel 迁移到本类 —— 手动按钮与自动调度
-// 共用同一个状态流,设置页行值显示两种来源的最新结果。
+// Muse 端宿主职责(本类):
+//   开关 ON = 宿主观察循环:
+//     1. 开关打开瞬间 → daily 触发一次(每 UTC 天至多一次的"例行自检",
+//        首日即跑;基座 cooldown/min-interval 保护,重复请求返 cooldown 无副作用)
+//     2. 每 POLL_INTERVAL_MS 轻量询问一次 daily(对齐 MaybeAutoFire 的
+//        "poll entry-point for binding hosts" 设计;基座按"当天是否已跑"判定,
+//        当天第二次询问返回 cooldown,Muse 端忽略)
+//   开关 OFF → 循环取消。
+//   手动按钮 → on_demand(不变)。
 //
-// 触发链(与手动路径完全一致):
-//   RSIAutoScheduler → RSISchedulerService.triggerOnDemand()
-//     → JnaHongyuanAutoTuneClient → 鸿元 C-ABI HongyuanSDK_TriggerAutoTune
+// 注:基座 on_feedback 的批次阈值判断(MaybeAutoFire)未暴露 C-ABI,且
+// Muse 未配置 Loop/RunFn(返回 not_configured)——等基座补 on_feedback
+// C-ABI 后此处切换模式即可,观察循环结构不变。
+//
+// 触发链:RSIAutoScheduler → RSISchedulerService.triggerOnDemand()/triggerDaily()
+//   → JnaHongyuanAutoTuneClient → 鸿元 C-ABI HongyuanSDK_TriggerAutoTune
 
 package com.muse.feature.settings.rsi
 
@@ -37,11 +46,12 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
-/** RSI 触发状态(自 SettingsViewModel 迁移;手动/自动共用) */
+/** RSI 触发状态(手动/自动共用) */
 sealed interface RsiState {
     data object Idle : RsiState
     data object Running : RsiState
@@ -59,8 +69,8 @@ class RSIAutoScheduler @Inject constructor(
     @Volatile
     internal var enabledFlowOverride: Flow<Boolean>? = null
 
-    /** 开启态下的重触发间隔;基座 cooldown/cap_hit 兜底节流 */
-    var autoIntervalMs: Long = AUTO_INTERVAL_MS
+    /** 宿主观察循环间隔(询问基座 daily 是否该跑;基座判定,询问本身廉价) */
+    var pollIntervalMs: Long = POLL_INTERVAL_MS
 
     /** 测试注入:覆盖调度作用域(默认应用级) */
     internal var scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -84,48 +94,55 @@ class RSIAutoScheduler @Inject constructor(
             enabledFlow.distinctUntilChanged().collectLatest { enabled ->
                 lastEnabled = enabled
                 if (!enabled) return@collectLatest
-                // 1) 开关打开/启动即 ON → 立即触发
-                runTrigger()
-                // 2) 周期重触发(开关关闭 → collectLatest 取消整个块)
+                // 1) 开关打开/启动即 ON → daily 触发一次(例行自检;基座守卫判定)
+                runDaily()
+                // 2) 宿主观察循环:周期询问 daily(当天已跑 → cooldown,忽略)
                 while (kotlin.coroutines.coroutineContext.isActive) {
-                    delay(autoIntervalMs)
+                    delay(pollIntervalMs)
                     if (!lastEnabled) return@collectLatest
-                    runTrigger()
+                    runDaily()
                 }
             }
         }
         Log.i(TAG, "RSIAutoScheduler started")
     }
 
-    /** 手动触发(设置页按钮);自动调度的闸门同样生效 */
-    fun triggerManual() {
-        if (!lastEnabled) return
-        scope.launch { runTrigger() }
+    /** 手动触发(设置页按钮,on_demand);闸门读开关当前值(非循环缓存) */
+    suspend fun triggerManual() {
+        if (!enabledFlow.first()) return
+        runTrigger(onDemand = true)
     }
 
     fun resetState() {
         _state.value = RsiState.Idle
     }
 
-    private suspend fun runTrigger() {
+    /** daily 档:每 UTC 天至多一次;基座返回 cooldown/cap_hit 时静默忽略 */
+    private suspend fun runDaily() {
+        runTrigger(onDemand = false)
+    }
+
+    private suspend fun runTrigger(onDemand: Boolean) {
         if (_state.value is RsiState.Running) return // 防重入
         _state.value = RsiState.Running
         val result = try {
-            schedulerService.triggerOnDemand()
+            if (onDemand) schedulerService.triggerOnDemand() else schedulerService.triggerDaily()
         } catch (e: Throwable) {
             Log.w(TAG, "auto trigger failed: ${e.message}")
             RSISchedulerService.TriggerResult(false, e.message ?: "failed", null)
         }
-        _state.value = if (result.ok) {
-            RsiState.Success(result.reason, result.rawEnvelope)
-        } else {
-            RsiState.Failed(result.reason)
+        // daily 档的软拒绝(cooldown/cap_hit)= "今天已跑/超额",正常语义,不标失败
+        _state.value = when {
+            result.ok -> RsiState.Success(result.reason, result.rawEnvelope)
+            !onDemand && (result.reason == "cooldown" || result.reason == "cap_hit") ->
+                _state.value // 保持上一状态,不打扰
+            else -> RsiState.Failed(result.reason)
         }
-        Log.i(TAG, "auto RSI trigger → ok=${result.ok} status=${result.reason}")
+        Log.i(TAG, "RSI trigger(${if (onDemand) "on_demand" else "daily"}) → ok=${result.ok} status=${result.reason}")
     }
 
     companion object {
         private const val TAG = "RSIAutoScheduler"
-        const val AUTO_INTERVAL_MS = 15 * 60 * 1000L // 15 分钟;基座 cooldown 自节流
+        const val POLL_INTERVAL_MS = 60 * 1000L // 1min 宿主询问;基座 min-interval 同量级
     }
 }
