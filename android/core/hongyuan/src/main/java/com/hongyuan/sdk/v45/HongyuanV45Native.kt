@@ -227,48 +227,11 @@ internal interface HongyuanV45Native : Library {
     // 返回 owned JSON cstring:{total_decayed, last_apply_ms, policy}
     fun HongyuanSDK_DecayStats(handle: Long): Pointer?
 
-    // ============ Sprint 22 v45.15 (quota.go) ============
-    // 注:QuotaGet/QuotaCharge 不需要 handle(用 global tenant registry)
-
-    // 单 string 入参 tenantID,返回 owned JSON cstring quota snapshot
-    fun HongyuanSDK_QuotaGet(tenantID: String): Pointer?
-
-    // 单 string 入参 tenantID,返回 int 错误码(0=ok, 1=exceeded, 2=suspended, -1=internal)
-    // (注:JNA 调用返 int,但 Muse wrapper 改成返 Pair<Bool, Int> 表达语义)
-    fun HongyuanSDK_QuotaCharge(tenantID: String): Int
-
-    // ============ Sprint 22 v45.15 (tenant.go) ============
-
-    // Provision:2 个 string 入参(tenantID, planJSON)
-    // 返回 int 错误码(0=ok, 1=already_exists, -1=internal)
-    fun HongyuanSDK_TenantProvision(tenantID: String, planJSON: String): Int
-
-    // 单 string tenantID,返回 int(0=ok, 1=not_found, 2=already_suspended, -1=internal)
-    fun HongyuanSDK_TenantSuspend(tenantID: String): Int
-
-    // 单 string tenantID,返回 int(0=ok, 1=not_found, 2=already_active, -1=internal)
-    fun HongyuanSDK_TenantResume(tenantID: String): Int
-
-    // 单 string tenantID,返回 int(0=ok, 1=not_found, -1=internal)
-    fun HongyuanSDK_TenantDelete(tenantID: String): Int
-
-    // 单 string tenantID,返回 owned JSON cstring 或 "error: not_found"
-    fun HongyuanSDK_TenantGet(tenantID: String): Pointer?
-
-    // 无参,返回 owned JSON cstring 数组 [{tenant_id, plan, status, created_at_ms}]
-    fun HongyuanSDK_TenantList(): Pointer?
-
-    // ============ Sprint 22 v45.15 (audit.go) ============
-
-    // 4 个 string 入参(tenantID, actor, sinceISO, untilISO) + 1 个 int(limit)
-    // 返回 owned JSON cstring [{event_id, timestamp, actor, action, resource, metadata}]
-    fun HongyuanSDK_AuditQuery(
-        tenantID: String,
-        actor: String,
-        sinceISO: String,
-        untilISO: String,
-        limit: Int,
-    ): Pointer?
+    // ============ quota/tenant/audit 不绑定(2026-10-04 owner 决策)============
+    // 基座黄金面含 quota×2 / tenant×6 / audit×1(v45.15 SaaS 多租户控制面),
+    // 属基座 B2B 部署形态能力;Muse 为 C 端单机形态,不启用不绑定。
+    // 黄金面仍为 81,checkJnaContractAlign 对缺失 binding 只 warn 不 fail。
+    // audit 另有硬伤:基座无 AuditEmit 导出,InMemoryLog 永远为空,绑了也只能查到 []。
 
     // ============ Sprint 21 v45.24 GAP-13 剩 2 (cognitive_orchestrator.go) ============
 

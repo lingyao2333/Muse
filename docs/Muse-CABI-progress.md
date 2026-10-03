@@ -25,8 +25,8 @@
 | 7 MemoryEntry schema | P0 | **v1.1 JSON Schema 已起草** | `Hongyuan-CABI-gaps.md` §缺口 7 | 鸿元待确认 | 等鸿元冻结 |
 | 8 SubscribeEvent | P2 | 未开工 | (无) | 鸿元未启动 | P2,暂不排期 |
 | 9 RegisterCallback | P2 | 未开工 | (无) | 鸿元未启动 | P2,暂不排期 |
-| 10 QuotaGet/QuotaCharge | P2 | 未开工 | (无) | 鸿元未启动 | P2,暂不排期 |
-| 11 AuditQuery | P2 | 未开工 | (无) | 鸿元未启动 | P2,暂不排期 |
+| 10 QuotaGet/QuotaCharge | P2 | **退役**(2026-10-04 owner 决策) | 绑定已删,基座 B2B 控制面能力 Muse 不启用 | — | 基座侧仍保留 |
+| 11 AuditQuery | P2 | **退役**(2026-10-04 owner 决策) | 绑定已删;基座无 AuditEmit 写入方,查询恒空 | — | 基座侧仍保留 |
 
 ---
 

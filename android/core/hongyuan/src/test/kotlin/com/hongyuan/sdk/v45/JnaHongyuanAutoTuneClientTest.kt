@@ -152,20 +152,7 @@ internal class MockAutoTuneNative(
     override fun HongyuanSDK_DecaySweep(handle: Long, sweepJSON: String): Pointer? = null
     override fun HongyuanSDK_DecayStats(handle: Long): Pointer? = null
 
-    // ============ Sprint 22 v45.15 quota.go 2 个 ============
-    override fun HongyuanSDK_QuotaGet(tenantID: String): Pointer? = null
-    override fun HongyuanSDK_QuotaCharge(tenantID: String): Int = 0
-
-    // ============ Sprint 22 v45.15 tenant.go 6 个 ============
-    override fun HongyuanSDK_TenantProvision(tenantID: String, planJSON: String): Int = 0
-    override fun HongyuanSDK_TenantSuspend(tenantID: String): Int = 0
-    override fun HongyuanSDK_TenantResume(tenantID: String): Int = 0
-    override fun HongyuanSDK_TenantDelete(tenantID: String): Int = 0
-    override fun HongyuanSDK_TenantGet(tenantID: String): Pointer? = null
-    override fun HongyuanSDK_TenantList(): Pointer? = null
-
-    // ============ Sprint 22 v45.15 audit.go 1 个 ============
-    override fun HongyuanSDK_AuditQuery(tenantID: String, actor: String, sinceISO: String, untilISO: String, limit: Int): Pointer? = null
+    // quota/tenant/audit 9 个 mock override 已随绑定退役移除(2026-10-04 owner 决策)
 
     // ============ Sprint 21 v45.24 GAP-13 cognitive_orchestrator.go 剩 2 个 ============
     override fun HongyuanSDK_CognitiveOrchestratorChargeTask(handle: Long, requestJSON: String): Pointer? = null

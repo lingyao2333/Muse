@@ -32,8 +32,8 @@
 | 7 | `MemoryEntry` schema 文档化 | Muse schema 与鸿元对齐 | **P0** | `[~]` | JSON Schema draft-7 公开,字段语义表 | 鸿元 + Muse | 临时 JSON 存 `value` 字段兜底 |
 | 8 | `SubscribeEvent` 真实事件 | Muse 事件流 | P2 | `[ ]` | 事件类型枚举,异步回调线程模型明确 | 鸿元 | Muse 不用事件流 |
 | 9 | `RegisterCallback` 真实回调 | Muse callback queue | P2 | `[ ]` | 回调签名固定 + 线程模型 | 鸿元 | Muse 不用 callback |
-| 10 | `QuotaGet/QuotaCharge` C-ABI 文档化 | Muse 配额管理 | P2 | `[ ]` | 单位 / 周期 / 失败回滚语义 | 鸿元 | Muse 暂不显示配额 |
-| 11 | `AuditQuery` schema 文档化 | Muse 审计日志 | P2 | `[ ]` | 查询 schema + 分页 | 鸿元 | Muse 暂不显示审计 |
+| 10 | `QuotaGet/QuotaCharge` C-ABI 文档化 | Muse 配额管理 | P2 | **退役** | 2026-10-04 owner 决策:基座 B2B 控制面能力,Muse C 端不启用不绑定;基座侧保留 | 鸿元 | — |
+| 11 | `AuditQuery` schema 文档化 | Muse 审计日志 | P2 | **退役** | 2026-10-04 owner 决策:同上;且基座无 AuditEmit 写入方,InMemoryLog 恒空 | 鸿元 | — |
 
 **鸿元 v45.3 PR 目标**:本次重点推 **5 个 P0 缺口**(1 / 2 / 3 / 5 / 7),补齐后 Muse 可完全薄壳化。
 
@@ -404,11 +404,12 @@ int32_t HongyuanSDK_AgentRunWithTools(
 **缺口 9**: `RegisterCallback` 真实回调 — Muse 暂用不上
 **验收**:回调签名固定 + 线程模型 + 错误恢复策略
 
-**缺口 10**: `QuotaGet/QuotaCharge` 文档化 — Muse 暂不显示配额
-**验收**:单位(字节 / token / 请求数)+ 周期(日 / 月 / 总量)+ 失败回滚语义(charge 失败是否回滚)
+**缺口 10**: `QuotaGet/QuotaCharge` 文档化 — **已退役**(2026-10-04 owner 决策)
+基座 v45.15 SaaS 多租户控制面能力,面向 B2B 部署形态;Muse 为 C 端单机形态,不启用不绑定,基座侧保留。
+(技术备注:基座实现为纯内存 QuotaTracker、QuotaCharge 只按次数不数 token,进程重启清零,即便启用也撑不起真实计费场景)
 
-**缺口 11**: `AuditQuery` schema 文档化 — Muse 暂不显示审计
-**验收**:查询 schema(`from_ms / to_ms / actor / action / limit / cursor`)+ 分页策略
+**缺口 11**: `AuditQuery` schema 文档化 — **已退役**(2026-10-04 owner 决策)
+同缺口 10;另有基座侧硬伤:81 个 export 中无 AuditEmit 写入接口,globalAuditLog 固定 InMemoryLog 且无 SDKInit 注入,查询恒返回空数组。Muse 侧"可审计"若未来落地,数据源应为 Muse 自有行为日志(Room/DecisionLog),或等基座补 AuditEmit + 持久化注入后再评估。
 
 ---
 
