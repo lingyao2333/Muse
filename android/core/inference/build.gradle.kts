@@ -21,7 +21,7 @@ android {
     compileSdk = 35
 
     defaultConfig {
-        minSdk = 26
+        minSdk = 33  // 传递依赖 :core:local → :core:llama(minSdk 33);androidTest APK 清单合并要求 consumer ≥ provider
     }
 
     compileOptions {

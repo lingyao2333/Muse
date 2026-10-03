@@ -15,7 +15,7 @@ plugins {
 android {
     namespace = "com.muse.feature.chat"
     compileSdk = 35
-    defaultConfig { minSdk = 26 }
+    defaultConfig { minSdk = 33 }  // 依赖 :core:inference/:core:local(→:core:llama,均 minSdk 33);androidTest APK 清单合并要求 consumer ≥ provider
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17

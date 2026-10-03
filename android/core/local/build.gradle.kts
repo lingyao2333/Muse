@@ -15,7 +15,7 @@ android {
     namespace = "com.muse.local"
     compileSdk = 35
     defaultConfig {
-        minSdk = 26  // core:local 是 Kotlin 层(不依赖 native lib),沿用 app 的 minSdk 26
+        minSdk = 33  // 依赖 :core:llama(minSdk 33,Phase F);androidTest APK 清单合并要求 consumer ≥ provider
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

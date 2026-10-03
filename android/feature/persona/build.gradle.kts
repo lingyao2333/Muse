@@ -21,6 +21,13 @@ android {
     }
     kotlinOptions { jvmTarget = "17" }
     buildFeatures { compose = true }
+    packaging {
+        resources {
+            // androidTest APK:robolectric 传递依赖 bcprov 与 jspecify 均携带
+            // META-INF/versions/9/OSGI-INF/MANIFEST.MF,合并冲突(2026-10-04 全仓 instrumented 首跑暴露)
+            excludes += "META-INF/versions/9/OSGI-INF/MANIFEST.MF"
+        }
+    }
 }
 
 dependencies {

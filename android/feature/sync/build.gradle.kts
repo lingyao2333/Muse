@@ -27,7 +27,8 @@ android {
     defaultConfig {
         minSdk = 26
         consumerProguardFiles("consumer-rules.pro")
-        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        // 不声明 testInstrumentationRunner:本模块无 androidTest 源码与依赖,
+        // 声明了会打包出不含 runner 类的 instrumentation,connectedDebugAndroidTest 起即 ClassNotFoundException(2026-10-04 修复)
 
         ndk {
             // M4 验证:arm64-v8a 真机 + x86_64 emulator
