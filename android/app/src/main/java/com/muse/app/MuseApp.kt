@@ -176,7 +176,8 @@ class MuseApp : Application() {
 
         // M4.5-A debug: emulator 自发自收 envelope 链路
         // 通过 SystemProperty debug.muse.smoke=1 触发(adb shell setprop debug.muse.smoke 1 后重启 app)
-        if (SystemPropertiesProxy.get("debug.muse.smoke", "0") == "1") {
+        // 2026-10-07 加 BuildConfig.DEBUG 门控:SmokeTestE2E 持硬编码测试密码,禁止进 release 行为
+        if (com.muse.app.BuildConfig.DEBUG && SystemPropertiesProxy.get("debug.muse.smoke", "0") == "1") {
             appScope.launch {
                 try {
                     SmokeTestE2E.run(this@MuseApp)

@@ -32,6 +32,7 @@
 
 package com.muse.inference
 
+import com.hongyuan.sdk.v45.HybridRemoteException
 import com.muse.cache.MuseCacheProvider
 import com.muse.local.MuseLocalProvider
 import com.muse.protocol.HybridResponse
@@ -72,6 +73,9 @@ class MuseHybridDispatcher @Inject constructor(
             val response = try {
                 provider.complete(request)
             } catch (e: Throwable) {
+                // HybridRemoteException = 用户显式启用的云端档被上游真拒绝
+                // (401/429/欠费)—— 必须透传给 UI,不允许静默降级成 Echo 正文
+                if (e is HybridRemoteException) throw e
                 lastError = e
                 null
             }
@@ -127,6 +131,9 @@ class MuseHybridDispatcher @Inject constructor(
                     )))
                     return@flow
                 } catch (e: Throwable) {
+                    // 云端真错误透传(与 dispatch 同语义);已输出部分保留在
+                    // streamingText 由上层错误横幅补充说明
+                    if (e is HybridRemoteException) throw e
                     if (sb.isNotEmpty()) {
                         emit(StreamUpdate.Completed(InferenceResponse(
                             path = InferencePath.FAST_PATH,
@@ -144,6 +151,7 @@ class MuseHybridDispatcher @Inject constructor(
             val response = try {
                 provider.complete(request)
             } catch (e: Throwable) {
+                if (e is HybridRemoteException) throw e
                 null
             }
             if (response is HybridResponse.Success) {

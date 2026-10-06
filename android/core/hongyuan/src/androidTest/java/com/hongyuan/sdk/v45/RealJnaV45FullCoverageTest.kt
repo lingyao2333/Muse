@@ -307,4 +307,35 @@ class RealJnaV45FullCoverageTest {
         val result = client.memoryGetByID("memory:emulator:realjna.test002")
         println("test46 memoryGetByID: $result")
     }
+
+    /**
+     * test47 — 版本注入回归守卫(2026-10-07 高危修复配套)。
+     * 此前 build-aar.sh 不传 -ldflags,VersionString() 回落假默认 "40.0.0"
+     * 且与 GetBundleVersion() 的硬编码 v40.2.0 互相矛盾。
+     * 断言:Version() 为注入 SemVer 且不再是 40.0.0。
+     */
+    @Test
+    fun test47_version_reports_injected_semver_not_dev_default() {
+        val probe = com.sun.jna.Native.load(
+            "hongyuan-sdk",
+            VersionProbe::class.java,
+        )
+        val p = probe.HongyuanSDK_Version()
+        assertNotNull("Version() 不应返回 NULL", p)
+        val v = p!!.getString(0, "utf-8")
+        println("test47 version = $v")
+        assertTrue(
+            "Version 应为 SemVer 格式 hongyuan-sdk-X.Y.Z,实际: $v",
+            Regex("hongyuan-sdk-[0-9]+[.][0-9]+[.][0-9]+").matches(v),
+        )
+        assertTrue(
+            "Version 不应回落 40.0.0 假默认(版本注入断裂回归),实际: $v",
+            !v.contains("40.0.0"),
+        )
+    }
+
+    /** 测试内局部探针:Version 不在 V45 绑定面(V1 wrapper 覆盖域),避免污染生产 interface */
+    private interface VersionProbe : com.sun.jna.Library {
+        fun HongyuanSDK_Version(): com.sun.jna.Pointer?
+    }
 }

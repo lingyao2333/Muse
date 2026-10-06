@@ -17,16 +17,19 @@
 //   3. 重新计算 sha256 并替换下方 <sha256>
 //   4. commit "build: bump hongyuan-sdk.aar to <new sha256 prefix>"
 //
-// 当前版本(v45.32-gap1.6-stream, 2026-09-30):
-//   - GAP-1.5 hybrid dispatcher remote 槽真 provider:用户 BYO api_key 直连厂商 LLM
-//     (openai-compat / deepseek / anthropic / ollama 免 key;echo 向后兼容回退)
-//   - dispatcherProviderConfig 加 api_key 字段;RegisterHybridDispatcher 注册进内存
-//   - dispatcherConfigOutput 加 remote_real 观测字段
-//   - sdkshared/hybrid_remote_provider_test.go 契约测试(工厂矩阵 + httptest 端到端 + 防泄漏)
-//   - 78 C-ABI exports(数量不变)
-//   - SHA256: 8f42777e125def0bd9f073325a18d2763dd573d99569c76097e7e927d763eba6
+// 当前版本(v45.33.0, 2026-10-07):
+//   - 版本注入修复:build-aar.sh 补 -ldflags(-X security.VersionMajor/Minor/Patch),
+//     HongyuanSDK_Version() 现返回 hongyuan-sdk-45.33.0(此前假 40.0.0)
+//   - 9 处裸 C.CString 走 cstrOwned/cstrConst 登记(修复宿主 FreeCString no-op 确定性泄漏:
+//     memoryRetrieve/quotaGet/auditQuery/tenantGet/List/Version/error 路径)
+//   - DualModelDecide privacy_level 真传入 Router(3=Private 强制 local_only,2=Sensitive 拒 cloud_only)
+//   - hybrid dispatcher 确定性路由(最新注册 wins,原 Go map 随机序)+ Close 注销 dispatcher
+//   - build-aar.sh 出包断言 export 数对齐 contract_test.go(81);-s -w strip(AAR 34.8MB→18MB)
+//   - 81 C-ABI exports
+//   - SHA256: 054983b6ebc48321f821c5c78769e09bef5d3dda7babc3d3ee5c59ea9082dc73
 //
 // 历史版本:
+//   - v45.32-gap1.6-stream (2026-09-30): sha256 = 8f42777e125def0bd9f073325a18d2763dd573d99569c76097e7e927d763eba6
 //   - v45.32-sprint28.1 (2026-09-18): sha256 = 59b7636d17d50473e8fcd086b01219ed831eb1a850e3d651574b9f73403591fa
 
-8f42777e125def0bd9f073325a18d2763dd573d99569c76097e7e927d763eba6  hongyuan-sdk.aar
+054983b6ebc48321f821c5c78769e09bef5d3dda7babc3d3ee5c59ea9082dc73  hongyuan-sdk.aar

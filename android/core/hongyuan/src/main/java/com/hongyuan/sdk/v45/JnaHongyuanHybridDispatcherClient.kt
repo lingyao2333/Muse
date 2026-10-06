@@ -30,6 +30,15 @@ data class HybridRemoteSlot(
     val apiKey: String,   // ollama 可空
 )
 
+/**
+ * 基座/上游错误(区别于"不可用"= 返回 null)。
+ *
+ * 基座错误契约:失败时返回 cstrConst("error: " + err) 非 JSON 文本(hybrid.go),
+ * 此前 Muse 侧解析失败静默得 null → 401/429/欠费等真实原因被吞、最终被编排兜底
+ * 的 Echo mock 冒充正文(2026-10-07 修复:识别前缀并抛出,由 UI 层透传)。
+ */
+class HybridRemoteException(message: String) : Exception(message)
+
 /** HybridComplete 结果(鸿元 HybridResponse JSON 镜像,snake_case 对齐基座) */
 data class HybridCompletionResult(
     val output: String,
@@ -86,13 +95,19 @@ class JnaHongyuanHybridDispatcherClient private constructor(
 
     /**
      * 在线档完成一次补全(强制 online-only,只走 remote)
-     * @return null = dispatcher 未配置 / 上游失败(调用方降级本地)
+     * @return null = dispatcher 未配置(调用方降级本地)
+     * @throws HybridRemoteException 基座/上游真错误(401/429/欠费等,必须透传用户而非降级)
      */
     fun completeOnline(input: String): HybridCompletionResult? {
         if (!available) return null
         val json = readOwnedCString(
             native.HongyuanSDK_HybridComplete(prefix = "hybrid:online-only", input = input, mode = 1),
         ) ?: return null
+        if (json.startsWith("error:")) {
+            throw HybridRemoteException(
+                json.removePrefix("error:").trim().ifBlank { "上游返回错误" },
+            )
+        }
         return runCatching {
             val r = CFG_JSON.decodeFromString(HybridResponseJson.serializer(), json)
             HybridCompletionResult(

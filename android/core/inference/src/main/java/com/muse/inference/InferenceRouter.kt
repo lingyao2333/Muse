@@ -16,6 +16,7 @@
 
 package com.muse.inference
 
+import com.hongyuan.sdk.v45.HybridRemoteException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import javax.inject.Inject
@@ -41,6 +42,8 @@ class InferenceRouter @Inject constructor(
             return try {
                 backend.infer(request)
             } catch (e: Throwable) {
+                // 云端真错误(401/429/欠费)透传 UI,禁止降级到编排 Echo 占位
+                if (e is HybridRemoteException) throw e
                 // Backend 自身失败,降级到下一路径
                 fallback(request, attempted = path, cause = e)
             }

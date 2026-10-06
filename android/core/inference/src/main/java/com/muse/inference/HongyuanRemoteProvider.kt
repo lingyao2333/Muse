@@ -33,6 +33,7 @@ import com.muse.protocol.hongyuan.HybridRequest
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
@@ -115,7 +116,19 @@ class HongyuanRemoteProvider @Inject constructor(
         }
         val c = client ?: return Result.failure(IllegalStateException("鸿元 SDK 未加载"))
         return withContext(Dispatchers.IO) {
-            runCatching { c.completeOnline(prompt)?.output ?: throw IllegalStateException("上游无响应") }
+            runCatching {
+                // 堵假阳性(2026-10-07):注册 code==0 ≠ 真 provider —— 基座配置不足时
+                // 静默回退 echo 占位仍返回 0,厂商名拼错会"测通 [echo remote] ping"。
+                // stats.remote_real 才是真激活的权威信号。
+                if (!c.isRemoteReal()) {
+                    throw IllegalStateException(
+                        "remote 槽未激活为真 provider(基座 echo 占位):" +
+                            "请检查厂商名(openai-compat/deepseek/anthropic/ollama)、模型名与密钥",
+                    )
+                }
+                c.completeOnline(prompt)?.output
+                    ?: throw IllegalStateException("上游无响应")
+            }
         }
     }
 
@@ -140,7 +153,11 @@ class HongyuanRemoteProvider @Inject constructor(
                     if (r.chunk.isNotEmpty()) emit(r.chunk)
                 }
             } finally {
-                withContext(Dispatchers.IO) { c.streamEnd(id) }
+                // NonCancellable:协程取消(退出聊天页)时 withContext 在入口即抛
+                // CancellationException,清理必须与取消无关地执行 —— 否则基座
+                // streamReg(64 缓冲 channel + 全文累积 + pump goroutine)泄漏,
+                // 且厂商 HTTP 流不可取消、继续计费(2026-10-07 H1 修复)
+                withContext(NonCancellable + Dispatchers.IO) { c.streamEnd(id) }
             }
         }.flowOn(Dispatchers.IO)
 
