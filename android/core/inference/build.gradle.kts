@@ -56,4 +56,5 @@ dependencies {
     // 单测:InferenceRouterDualModelAdapter 包装层覆盖
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
+    testImplementation(libs.mockk) // NetworkStatusMonitorTest:mock ConnectivityManager/NetworkCapabilities
 }

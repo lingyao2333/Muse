@@ -1,0 +1,33 @@
+# Muse 发布保留项清单(RELEASE-CHECKLIST)
+
+> 2026-10-05 建立。当前状态:**可打包、可测试、可内部验证**;本文列出对外发布给最终用户前必须处理或如实标注的保留项。
+> 基线:Muse `76d595a`(Sprint 59.5)/ GrandSource `eb16f2c` / AAR `v45.32-gap1.6-stream` sha `8f42777e…ba6`。
+> 三层测试基线:全仓 JVM 单测全绿 + 根级 instrumented 104 用例全绿 + UI 冒烟闭环(注册→助记词→chat→回复)。
+
+## A. 发布阻塞项(不改不能发)
+
+- [ ] **A1. MuseCloud 服务地址**:`app/build.gradle.kts` `MUSE_CLOUD_BASE_URL` 当前编译期写死 `http://localhost:8443/`。发布前指向真实部署环境(注意 prod 配置是 `https://115.191.42.13/` 走 HTTPS)并重新打包;注册/登录/同步全部依赖它。
+- [ ] **A2. 签名**:当前 release APK 未配置正式签名(占位 debug 签名)。上渠道前配置 release keystore + `minifyEnabled` 混淆规则复核(R8 已跑通)。
+- [ ] **A3. 合规**:中国境内发布需备案/软著/等保(见 2026-09-20 融资调研结论:不公开仓库,主动避免监管视野)。
+
+## B. 功能保留项(可发布但需修复或如实标注)
+
+- [ ] **B1. 插件验签 pin 公钥全零**(`HostApiModule.kt`):外部插件加载必验签失败(fail-closed,内置插件不受影响)。需生成正式 ed25519 密钥对、公钥入库、私钥交插件作者签名链路。修复前对外话术:外部插件生态未开放。
+- [ ] **B2. 联系人分析器全占位**(`feature/contact`):doubao/wenxin/openai `available()=false`,仅"手动填写"可用。需真实厂商 API 接入(涉及 key 管理与隐私评估)。修复前对外话术:联系人分析为手动模式。
+- [ ] **B3. 无模型且无云端时的兜底体验**:聊天回落基座 `AgentRun` echo 占位(用户可见"占位服务回答"横幅)。根治 = GAP-6(基座 `AgentRunWithTools` 真 provider)或引导用户完成模型导入/云端配置。横幅文案已如实,可带此状态发布。
+- [ ] **B4. RSI 建议无消费入口**:`GetAutoTuneSuggestions`/`AcceptSuggestion` 已绑定但无审阅 UI,且基座数据源 placeholderEvolver 恒空。建议链路 = 基座补真 evolver + Muse 补审阅屏(一个 sprint 量级)。当前 RSI 自动调度(TriggerAutoTune daily)可用。
+- [ ] **B5. 推理路由硬编码 3 规则**(GAP-5,`InferenceRouter.decide`):基座 `DualModelDecide` 已绑定未接。切换属行为变更,需独立 sprint + 回归(ChatML 中文回复质量、水印、PRIVATE 强制离线不回归)。
+
+## C. 已在 2026-10-05 修复(存档备查)
+
+- [x] ~~isOffline 硬编码 false~~ → `ConnectivityNetworkStatusMonitor`(core/inference,Hilt 绑定,4 单测);断网强制 OFFLINE 规则恢复生效
+- [x] ~~鸿元黄金面文档漂移~~ → README/AGENTS 41→81、CONSTRAINTS 78→81(基座 `eb16f2c`);基座 README 新增交付边界章节
+
+## D. 发布前回归清单(每次发版跑一遍)
+
+1. `./gradlew testDebugUnitTest` — 全仓 JVM 单测
+2. `./gradlew connectedDebugAndroidTest` — 全模块 instrumented(基线 104 用例)
+3. 模拟器 UI 冒烟:注册→助记词→chat 发消息→回复+徽标(账号 `muse.smoke@test.local` 已就位于 AVD `muse_test`)
+4. PRIVATE 档验证:开启 PRIVATE 人格后发消息,确认 `HongyuanRemoteProvider.complete` 第一行拦截(数据不出设备)
+5. 断网验证:关闭模拟器网络(FVD Extended Control → Cellular off),确认消息仍可走本地档(OFFLINE 槽位)
+6. `checkAarIntegrity` / `checkJnaContractAlign` 随构建自动执行,绿为准

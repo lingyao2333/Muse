@@ -17,6 +17,7 @@ package com.muse.feature.chat
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.muse.inference.InferenceRequest
+import com.muse.inference.NetworkStatusMonitor
 import com.muse.inference.StreamUpdate
 import com.muse.inference.InferenceResponse
 import com.muse.inference.InferenceRouter
@@ -56,6 +57,7 @@ class ChatViewModel @Inject constructor(
     localModelManager: com.muse.local.LocalModelManager,
     private val localProvider: com.muse.local.MuseLocalProvider,
     byoStore: com.muse.local.ByoCloudConfigStore,
+    private val networkStatusMonitor: NetworkStatusMonitor,
 ) : ViewModel() {
 
     // ---- Persona 状态 ----
@@ -227,7 +229,7 @@ class ChatViewModel @Inject constructor(
                     sessionId = sessionId,
                     requiresTools = false,
                     requiresMemory = true,
-                    isOffline = false,         // TODO Phase D+: 用 ConnectivityManager 真实检测
+                    isOffline = networkStatusMonitor.isOffline(), // Sprint 59.6:真实断网检测(ConnectivityManager),替代 Phase D+ 前的硬编码 false
                 )
                 _streamingText.value = ""
                 var final: InferenceResponse? = null
