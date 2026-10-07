@@ -1,7 +1,7 @@
 # Muse 发布保留项清单(RELEASE-CHECKLIST)
 
 > 2026-10-05 建立。当前状态:**可打包、可测试、可内部验证**;本文列出对外发布给最终用户前必须处理或如实标注的保留项。
-> 基线:Muse `76d595a`(Sprint 59.5)/ GrandSource `eb16f2c` / AAR `v45.32-gap1.6-stream` sha `8f42777e…ba6`。
+> 基线:Muse `aeea84f`(Sprint 60)/ GrandSource `29f0fa5`(高危修复包)/ AAR `v45.33.0` sha `054983b6…dc73`。
 > 三层测试基线:全仓 JVM 单测全绿 + 根级 instrumented 104 用例全绿 + UI 冒烟闭环(注册→助记词→chat→回复)。
 
 ## A. 发布阻塞项(不改不能发)
