@@ -56,6 +56,9 @@ class MuseLlamaRuntime {
         nCtx: Int = 2048,
         nThreads: Int = 4,
     ): Boolean = withContext(Dispatchers.IO) {
+        // 换模型 = 换 template + 换投影器,两样都要重新探测
+        thinkingTagsCache = null
+        projectorName = null
         val result = nativeLoadModel(modelPath, nCtx, nThreads)
         loaded = (result == 0)
         if (loaded) modelName = modelPath.substringAfterLast('/')
@@ -90,6 +93,7 @@ class MuseLlamaRuntime {
     suspend fun unload() {
         withContext(Dispatchers.IO) {
             nativeUnload()
+            thinkingTagsCache = null
         }
         loaded = false
         modelName = null
@@ -100,11 +104,140 @@ class MuseLlamaRuntime {
      */
     fun isLoaded(): Boolean = loaded
 
+    // === 通用 chat template(与模型家族无关) ===
+
+    /** 思考标签缓存;换模型后必须失效(见 [loadModel]) */
+    @Volatile
+    private var thinkingTagsCache: List<String>? = null
+
+    /** 已载入的投影器文件名;null = 还没装 */
+    @Volatile
+    var projectorName: String? = null
+        private set
+
+    /**
+     * 模型自带的 template 是否声明了"思考"开关(如 Qwen3.5 的 enable_thinking)。
+     * 由 native 侧渲染对比探测,不靠模型文件名判断。
+     */
+    fun supportsThinking(): Boolean = loaded && nativeSupportsThinking()
+
+    /**
+     * 用模型自带的 `tokenizer.chat_template` 渲染 prompt。
+     *
+     * 这是**与模型无关**的做法:各家族的对话格式与 generation prompt 都不同
+     * (Qwen3.5 收尾 `assistant\n<think>…`,MiniCPM 是 `<用户>…<AI>`),
+     * 手写 if/else 只能覆盖见过的家族,换模型就错。
+     *
+     * @return 渲染后的 prompt;模型无 template 或渲染失败返回 null,
+     *         调用方应退回兜底模板
+     */
+    fun renderChat(systemMsg: String?, userMsg: String): String? {
+        if (!loaded) return null
+        val out = nativeRenderChat(systemMsg ?: "", userMsg)
+        return out.ifEmpty { null }
+    }
+
+    /** 思考块标签(如 `<think>` / `</think>`),供 [stripThinking] 使用 */
+    fun thinkingTags(): List<String> {
+        if (!loaded) return emptyList()
+        return thinkingTagsCache ?: nativeThinkingTags().toList().also {
+            thinkingTagsCache = it
+        }
+    }
+
+    /**
+     * 从生成结果里剥掉思考块。
+     *
+     * 即便 prompt 预填了空 think 块,实测仍有 15% 的输出带字面量 think 标签,
+     * 不过滤会直接显示给用户。
+     */
+    fun stripThinking(text: String): String {
+        if (text.isEmpty()) return text
+        val tags = thinkingTags()
+        if (tags.isEmpty()) return text
+        var s = text
+        for (tag in tags.reversed()) s = s.replace(tag, "")
+        return s.replace(Regex("\n{3,}"), "\n\n").trimStart('\n')
+    }
+
+    /**
+     * 载入多模态投影器(mmproj)。
+     *
+     * 语音 ASR 与图片 VLM 都是"主模型 + 投影器"两个独立 GGUF:
+     * 主模型换成 Qwen3-ASR-0.6B,投影器用同系列的 mmproj。
+     * 换模型时投影器必须跟着换,否则 embedding 维度对不上。
+     */
+    fun loadProjector(projectorPath: String): Boolean {
+        if (!loaded) return false
+        val ok = nativeLoadProjector(projectorPath) == 0
+        if (ok) projectorName = projectorPath.substringAfterLast('/')
+        return ok
+    }
+
+    /** 投影器是否已就绪 */
+    fun hasProjector(): Boolean = projectorName != null
+
+    /**
+     * 本地把音频转写成文字。
+     *
+     * 走本地而不是云端有两个实测依据:
+     * 1. 音频编码只要 200–320ms,而图片编码要 19 秒 —— 语音本地完全够快;
+     * 2. 音频不出设备,天然满足隐私要求。
+     *
+     * @param audioPath WAV 路径。**必须 PCM WAV** —— mtmd 音频路径不解 AAC,
+     *        MediaRecorder 出的 m4a 会直接报 "failed to decode buffer"。
+     * @return 转写文本;失败返回空串
+     */
+    fun transcribe(audioPath: String, maxTokens: Int = 256): String {
+        if (!loaded || !hasProjector()) return ""
+        return nativeTranscribe(audioPath, maxTokens)
+    }
+
+    /**
+     * 本地看图并回答问题。
+     *
+     * 与 [transcribe] 共用同一条 mtmd 通路 —— mtmd 按 magic bytes 自动识别
+     * 图片还是音频,所以这里只是换一个用户指令。
+     *
+     * ⚠️ 实测:视觉编码是整个端侧链路最贵的一步(1080×1920 图约 19 秒,emulator
+     * x86_64 软渲染下实测),比文本生成慢两个数量级。**必须异步预编码,不能同步等。**
+     *
+     * @param imagePath 本地图片路径(JPEG/PNG 等 mtmd 支持的格式)
+     * @param question  用户的问题;留空则让模型详细描述
+     */
+    fun describeImage(imagePath: String, question: String = "", maxTokens: Int = 128): String {
+        if (!loaded || !hasProjector()) return ""
+        val raw = nativeDescribeImage(imagePath, question, maxTokens)
+        // 视觉生成同样会吐 <think> 块(实测首字符就是),不过滤会直接显示给用户
+        val cleaned = stripThinking(raw)
+        return cleaned.takeIf { it.isNotBlank() } ?: stripThinking(raw)
+    }
+
+    /**
+     * 剥离 ASR 模型输出的结构化前缀。
+     *
+     * Qwen3-ASR 的原始输出形如 `language Chinese<asr_text>你好`,
+     * 前缀必须去掉才能拿去当 prompt 用。
+     */
+    fun stripAsrEnvelope(raw: String): String {
+        if (raw.isEmpty()) return ""
+        var s = raw.trim()
+        val m = Regex("""^language\s+\S+\s*<asr_text>""").find(s)
+        if (m != null) s = s.removeRange(m.range)
+        return s.replace("</asr_text>", "").trim()
+    }
+
     // === JNI 桥 ===
     private external fun nativeInit()
     private external fun nativeLoadModel(modelPath: String, nCtx: Int, nThreads: Int): Int
     private external fun nativeComplete(prompt: String, maxTokens: Int, temperature: Float, addSpecial: Boolean): String
     private external fun nativeUnload()
+    private external fun nativeSupportsThinking(): Boolean
+    private external fun nativeRenderChat(systemMsg: String, userMsg: String): String
+    private external fun nativeThinkingTags(): Array<String>
+    private external fun nativeLoadProjector(path: String): Int
+    private external fun nativeTranscribe(audioPath: String, maxTokens: Int): String
+    private external fun nativeDescribeImage(imagePath: String, prompt: String, maxTokens: Int): String
 
     companion object {
         init {

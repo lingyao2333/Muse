@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  FileProvider 路径白名单。
+  captures/ —— 拍照产物(系统相机写入)
+  voice/    —— MediaRecorder 录音产物
+  两个目录都在 cacheDir 下:属临时数据,系统回收缓存时一并清掉,不留长期痕迹。
+-->
+<paths>
+    <cache-path name="captures" path="captures/" />
+    <cache-path name="voice" path="voice/" />
+</paths>

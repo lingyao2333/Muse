@@ -26,4 +26,12 @@ data class InferenceRequest(
     val requiresTools: Boolean = false,
     val requiresMemory: Boolean = true,
     val isOffline: Boolean = false,
+
+    /**
+     * 附件信息(采集层,2026-10-10)
+     * contentType 对应 ContentType ordinal:TEXT=0 / IMAGE=1 / VOICE=2
+     * attachmentUri 为 content:// 或 file:// URI
+     */
+    val contentType: Int = 0,
+    val attachmentUri: String? = null,
 )

@@ -53,4 +53,7 @@ dependencies {
 
     // M3.5: LockedCard 需要 FragmentActivity cast(BiometricPrompt host)
     implementation(libs.androidx.fragment.ktx)
+
+    // 采集层:rememberLauncherForActivityResult(TakePicture / PickVisualMedia / RequestPermission)
+    implementation(libs.androidx.activity.compose)
 }

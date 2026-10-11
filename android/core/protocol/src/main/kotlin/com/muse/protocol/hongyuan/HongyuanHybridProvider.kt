@@ -98,4 +98,15 @@ data class HybridRequest(
      * 上层 FastPathBackend 拼 HybridRequest 时根据 request.personaType 填入
      */
     val isPrivate: Boolean = false,
+
+    /**
+     * 消息内容类型(对应 ContentType 的 ordinal:TEXT=0 / IMAGE=1 / VOICE=2)
+     *
+     * 采集层落地后新增:VOICE 的 prompt 里带的是音频 URI,不是文本,
+     * MuseLocalProvider 需要知道该先做本地 ASR 再交给 LLM。
+     */
+    val contentType: Int = 0,
+
+    /** 附件的 content:// 或 file:// URI;仅 IMAGE/VOICE 非空 */
+    val attachmentUri: String? = null,
 )

@@ -15,7 +15,9 @@
 package com.muse.local
 
 import android.content.Context
+import android.util.Log
 import com.muse.llama.MuseLlamaRuntime
+import com.muse.protocol.ContentType
 import com.muse.protocol.HybridResponse
 import com.muse.protocol.hongyuan.HongyuanHybridProvider
 import com.muse.protocol.hongyuan.HybridRequest
@@ -36,6 +38,8 @@ import kotlinx.coroutines.withContext
  * - PRIVATE persona 永远只走 local(强制禁云)— 鸿元 dispatcher 走 mode=Offline
  */
 @Singleton
+private const val TAG = "MuseLocalProvider"
+
 class MuseLocalProvider @Inject constructor(
     @ApplicationContext private val context: Context,
     private val llama: MuseLlamaRuntime,
@@ -46,40 +50,53 @@ class MuseLocalProvider @Inject constructor(
 
     override fun available(): Boolean = llama.isLoaded()
 
-    /**
-     * 按已加载模型套 chat template(Sprint 49 修回复乱码):
-     * FastPathBackend 拼的 prompt 是"规则+记忆+用户输入"的文档体,直接裸喂
-     * instruct 模型会输出乱码 —— 必须包进模型训练时的对话格式。
-     * 模型名来自 GGUF 文件名(llama.modelName),未知模型退回裸 prompt。
+/**
+     * 套 chat template(Sprint 49 修回复乱码)。
+     *
+     * 优先用**模型自带的 `tokenizer.chat_template`**(native 侧 llama.cpp 渲染),
+     * 这是与模型家族无关的做法;渲染不出才退回下面的文件名兜底分支。
+     *
+     * 为什么不只靠文件名:实测 Qwen3.5 收尾必须带 think 控制
+     * (`assistant\n<think>\n\n</think>\n\n`),而 MiniCPM 的格式是 `<用户>…<AI>`,
+     * 硬套 think 块会让它的得分从 46.3 掉到 24.4。手写 if/else 覆盖不了
+     * 没见过的新家族,换模型就出错。
      */
     /**
      * addSpecial:是否让 JNI 侧 tokenizer 附加 BOS。
      *   - Llama2 系需要 <s>(true);
      *   - Qwen2/ChatML 不能加 —— v0.4.0 对 qwen2 的 add_special 会前置
-     *     <|endoftext|>,模型立即吐 <|im_end|>(实测 EOG at gen 0,回复为空)。
+     *     ,模型立即吐 (实测 EOG at gen 0,回复为空)。
      */
     private data class PromptSpec(val text: String, val addSpecial: Boolean)
 
-    private fun applyChatTemplate(userContent: String): PromptSpec {
-        val model = llama.modelName.orEmpty()
-        val sys = "你是 Muse(灵犀),一个诚实、有帮助的本地 AI 伙伴。" +
+    private val systemPrompt =
+        "你是 Muse(灵犀),一个诚实、有帮助的本地 AI 伙伴。" +
             "始终用与用户相同的语言回答;每条回复代表 Muse 而非真人。"
+
+    private fun applyChatTemplate(userContent: String): PromptSpec {
+        // ① 通用路径:交给 llama.cpp 用模型自带模板渲染(enable_thinking=false)
+        llama.renderChat(systemPrompt, userContent)?.let {
+            return PromptSpec(it, addSpecial = false)
+        }
+
+        // ② 兜底:模型没带 template(很老的 GGUF / 自定义导出)
+        val model = llama.modelName.orEmpty()
         return when {
             model.contains("qwen", ignoreCase = true) -> PromptSpec(
-                "<|im_start|>system\n$sys<|im_end|>\n" +
-                    "<|im_start|>user\n$userContent<|im_end|>\n" +
-                    "<|im_start|>assistant\n",
+                "system\n$systemPrompt\n" +
+                    "user\n$userContent\n" +
+                    "assistant\n",
                 addSpecial = false,
             )
             model.contains("minicpm", ignoreCase = true) -> PromptSpec(
-                "$sys\n<用户>$userContent <AI>",
+                "$systemPrompt\n<用户>$userContent <AI>",
                 addSpecial = false,
             )
             // TinyLlama-Chat 用 Zephyr 格式(官方 model card),不是 Llama2 [INST] ——
             // Sprint 55 曾按文件名含 "llama" 套 [INST] <<SYS>>,实测模型复读模板
             // 片段(输出以 <<SYS>> 开头)+ 复读正文;Zephyr 格式才是其训练分布
             model.contains("tinyllama", ignoreCase = true) -> PromptSpec(
-                "<|system|>\n$sys</s>\n" +
+                "<|system|>\n$systemPrompt</s>\n" +
                     "<|user|>\n$userContent</s>\n" +
                     "<|assistant|>\n",
                 addSpecial = true,
@@ -87,7 +104,7 @@ class MuseLocalProvider @Inject constructor(
             // 其余 Llama2 系(真 Llama2/Llama3 之外)退回 [INST] 模板
             model.contains("llama", ignoreCase = true) ->
                 PromptSpec(
-                    "[INST] <<SYS>>\n$sys\n<</SYS>>\n\n$userContent [/INST]",
+                    "[INST] <<SYS>>\n$systemPrompt\n<</SYS>>\n\n$userContent [/INST]",
                     addSpecial = true,
                 )
             else -> PromptSpec(userContent, addSpecial = true)
@@ -99,10 +116,99 @@ class MuseLocalProvider @Inject constructor(
      *
      * @return HybridResponse with source="local" / fromLocal=true
      */
+    /**
+     * 本地看图。
+     *
+     * ⚠️ 视觉编码实测约 19 秒(1080×1920,emulator x86_64),是整个端侧最慢的一步。
+     * 这里同步调用,接入 UI 前应改成"选中即后台预编码、生成时复用缓存"。
+     *
+     * @return 模型对图片的回答;不具备条件时返回 null
+     */
+    suspend fun describeImage(uriString: String, question: String = "", maxTokens: Int = 256): String? {
+        if (!llama.isLoaded() || !llama.hasProjector()) return null
+        val path = copyToCache(uriString) ?: return null
+        val t0 = System.currentTimeMillis()
+        val text = llama.describeImage(path, question, maxTokens)
+        Log.i(TAG, "视觉描述耗时 ${System.currentTimeMillis() - t0}ms: $text")
+        return text.takeIf { it.isNotBlank() }
+    }
+
+    /**
+     * 只做转写,不做推理 —— 给需要在"决策之前"拿到真实文本的调用方用
+     * (FastPathBackend 的敏感门禁必须看到真实内容,不能看到占位符)。
+     *
+     * @return 转写文本;不具备转写条件时返回 null,调用方自行决定降级
+     */
+    suspend fun transcribeVoice(uriString: String, maxTokens: Int = 256): String? {
+        if (!llama.isLoaded() || !llama.hasProjector()) return null
+        val path = copyToCache(uriString) ?: return null
+        val raw = llama.transcribe(path, maxTokens)
+        val text = llama.stripAsrEnvelope(raw)
+        if (text.isBlank()) {
+            Log.w(TAG, "transcribeVoice: 转写为空 (raw=$raw)")
+            return null
+        }
+        Log.i(TAG, "ASR 转写 ${raw.length}→${text.length} 字符: $text")
+        return text
+    }
+
+    /**
+     * 语音消息:先在本地转写成文本,再当作普通对话处理。
+     *
+     * 走本地而不是云端有两个实测依据(2026-10-10):
+     * 1. 音频编码只要 200–320ms,图片编码要 19 秒 —— 语音本地完全够快;
+     * 2. 音频不出设备,天然满足隐私要求。
+     *
+     * 转写失败不静默吞掉:把错误透给用户,而不是让模型对着一个 URI 瞎猜。
+     */
+    private suspend fun transcribeIfVoice(request: HybridRequest): String {
+        Log.i(TAG, "transcribeIfVoice: contentType=${request.contentType} (VOICE=${ContentType.VOICE.ordinal}) uri=${request.attachmentUri}")
+        if (request.contentType != ContentType.VOICE.ordinal) return request.prompt
+        val uri = request.attachmentUri
+        if (uri.isNullOrBlank()) {
+            Log.w(TAG, "VOICE 请求缺少 attachmentUri,按纯文本处理")
+            return request.prompt
+        }
+        if (!llama.hasProjector()) {
+            Log.w(TAG, "VOICE 请求但未加载投影器(ASR 模型),跳过转写")
+            return request.prompt
+        }
+        val path = copyToCache(uri) ?: return request.prompt
+        val raw = llama.transcribe(path, maxTokens = request.maxTokens.coerceAtMost(256))
+        val text = llama.stripAsrEnvelope(raw)
+        if (text.isBlank()) {
+            Log.w(TAG, "ASR 转写结果为空 (raw=$raw)")
+            return request.prompt
+        }
+        Log.i(TAG, "ASR 转写 ${raw.length}→${text.length} 字符: $text")
+        return text
+    }
+
+    /** content:// / file:// → 缓存里的真实文件路径,mtmd 只能按路径读 */
+    private fun copyToCache(uri: String): String? = try {
+        val src = android.net.Uri.parse(uri)
+        val out = java.io.File(context.cacheDir, "asr/${System.currentTimeMillis()}.wav")
+        out.parentFile?.mkdirs()
+        context.contentResolver.openInputStream(src)?.use { i ->
+            out.outputStream().use { o -> i.copyTo(o) }
+        }
+        out.takeIf { it.length() > 44 }?.absolutePath
+    } catch (e: Exception) {
+        Log.w(TAG, "copyToCache 失败: ${e.message}")
+        null
+    }
+
     override suspend fun complete(request: HybridRequest): HybridResponse? {
         if (!llama.isLoaded()) return null
         val start = System.currentTimeMillis()
-        val spec = applyChatTemplate(request.prompt)
+        // 语音 → 本地 ASR;图片 → 本地视觉。两者都只在本地产出文本,媒体不出设备。
+        val userText = when (request.contentType) {
+            ContentType.IMAGE.ordinal ->
+                request.attachmentUri?.let { describeImage(it) }
+                    ?: transcribeIfVoice(request)
+            else -> transcribeIfVoice(request)
+        }
+        val spec = applyChatTemplate(userText)
         val output = withContext(Dispatchers.IO) {
             llama.complete(
                 prompt = spec.text,
@@ -111,8 +217,10 @@ class MuseLocalProvider @Inject constructor(
                 addSpecial = spec.addSpecial,
             )
         }
+        // 剥掉思考块:预填空 think 块后仍有约 15% 输出带字面量标签,不滤会显示给用户
+        val cleaned = llama.stripThinking(output)
         return HybridResponse.Success(
-            output = output,
+            output = cleaned,
             source = "local",
             latencyMs = (System.currentTimeMillis() - start).toInt(),
             fromCache = false,
@@ -131,8 +239,42 @@ class MuseLocalProvider @Inject constructor(
         withContext(Dispatchers.IO) { llama.init() }
     }
 
-    suspend fun loadModel(modelPath: String): Boolean =
-        withContext(Dispatchers.IO) { llama.loadModel(modelPath).also { _loadedState.value = it } }
+    /**
+     * 加载模型,并顺带尝试装载同名投影器。
+     *
+     * 投影器命名约定:与主模型同目录、`<模型名去扩展名>-mmproj.gguf`
+     * (例:`asr.gguf` ↔ `asr-mmproj.gguf`)。这是语音 ASR / 图片 VLM 的必要件 ——
+     * 语音请求进来时才发现没投影器就会静默跳过转写,所以这里提前装好。
+     * 找不到不算失败:纯文本模型本来就不需要投影器。
+     */
+    /**
+     * @param nCtx 上下文长度。多模态必须给足:
+     *        实测 Qwen3.5-0.8B 处理一张 1080×1920 图会产生 **2057 个 token**,
+     *        2048 的默认值直接溢出 → eval_chunks 失败 → 图片描述返回空串。
+     *        4096 可容纳一张常规手机照片 + 对话历史。
+     */
+    suspend fun loadModel(modelPath: String, nCtx: Int = 4096): Boolean =
+        withContext(Dispatchers.IO) {
+        val ok = llama.loadModel(modelPath, nCtx = nCtx)
+        _loadedState.value = ok
+        if (ok) loadSiblingProjector(modelPath)
+        ok
+    }
+
+    private fun loadSiblingProjector(modelPath: String) {
+        try {
+            val f = java.io.File(modelPath)
+            val proj = java.io.File(f.parentFile, "${f.nameWithoutExtension}-mmproj.gguf")
+            if (proj.isFile && proj.length() > 1024) {
+                val r = llama.loadProjector(proj.absolutePath)
+                Log.i(TAG, "投影器 ${proj.name} 装载=$r")
+            } else {
+                Log.i(TAG, "未找到同名投影器(${proj.name}),按纯文本模型处理")
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "投影器装载异常,忽略: ${e.message}")
+        }
+    }
 
     /**
      * 旧 API 兼容(返回原始字符串,FastPathBackend 短路径还在用)

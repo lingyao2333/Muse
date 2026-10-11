@@ -31,9 +31,18 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AddReaction
 import androidx.compose.material.icons.outlined.AttachFile
+import androidx.compose.material.icons.outlined.CameraAlt
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Image
+import androidx.compose.material.icons.outlined.Mic
+import androidx.compose.material.icons.outlined.PhotoLibrary
+import androidx.compose.material.icons.outlined.Stop
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Lock
@@ -45,7 +54,6 @@ import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DrawerValue
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -61,6 +69,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -83,6 +92,10 @@ import com.muse.memory.crypto.PassphraseKeyWrapper
 import com.muse.protocol.Message
 import com.muse.protocol.MessageRole
 import kotlinx.coroutines.launch
+import java.io.File
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.rememberModalBottomSheetState
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -107,7 +120,100 @@ fun ChatScreen(
     val lastResponse by viewModel.lastResponse.collectAsState()
     val isLocked by viewModel.isLocked.collectAsState()
     val cryptoMode by viewModel.cryptoMode.collectAsState()
+    val pendingAttachment by viewModel.pendingAttachment.collectAsState()
     val context = androidx.compose.ui.platform.LocalContext.current
+
+    // ══════════ 采集层(2026-10-10)══════════
+    // 拍照:URI 必须先建好再 launch —— TakePicture 只负责"让系统相机写进这个 URI",
+    // 事后无法再指定落点。
+    var pendingCameraUri by remember { mutableStateOf<android.net.Uri?>(null) }
+    var pendingCameraFile by remember { mutableStateOf<File?>(null) }
+    var showAttachmentSheet by remember { mutableStateOf(false) }
+
+    // 录音:MediaRecorder 跨重组存活;recordingSince 只用于显示时长
+    var recorder by remember { mutableStateOf<MediaCapture.VoiceRecorder?>(null) }
+    var recordingFile by remember { mutableStateOf<File?>(null) }
+    var recordingSince by remember { mutableStateOf(0L) }
+
+    val takePictureLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.TakePicture()
+    ) { ok ->
+        val uri = pendingCameraUri
+        if (ok && uri != null) {
+            viewModel.attach(AttachmentKind.IMAGE, uri, MediaCapture.IMAGE_MIME)
+        } else {
+            // 用户取消 → 清掉半截文件,别留在 cacheDir
+            pendingCameraFile?.delete()
+            viewModel.clearAttachment()
+        }
+        pendingCameraUri = null
+        pendingCameraFile = null
+    }
+
+    // 相册:Photo Picker(Android 13+)走系统选择器,无需存储权限
+    val pickImageLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) viewModel.attach(AttachmentKind.IMAGE, uri, MediaCapture.IMAGE_MIME)
+    }
+
+    val requestCameraPermission = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            val (uri, file) = MediaCapture.newCaptureUri(context)
+            pendingCameraUri = uri
+            pendingCameraFile = file
+            takePictureLauncher.launch(uri)
+        }
+    }
+
+    val requestMicPermission = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            val f = MediaCapture.newVoiceFile(context)
+            recordingFile = f
+            recordingSince = System.currentTimeMillis()
+            recorder = MediaCapture.startRecording(context, f)
+        }
+    }
+
+    // 页面销毁必须释放:否则 MediaRecorder 持有麦克风,系统录音/电话都打不进来
+    DisposableEffect(Unit) {
+        onDispose {
+            recorder?.let { r -> r.cancel() }
+            recorder = null
+        }
+    }
+
+    fun startRecording() {
+        requestMicPermission.launch(android.Manifest.permission.RECORD_AUDIO)
+    }
+
+    fun stopRecording() {
+        val rec = recorder ?: return
+        val wallClockMs = if (recordingSince > 0) System.currentTimeMillis() - recordingSince else 0L
+        var durationMs = wallClockMs
+        recorder = null
+        recordingSince = 0
+        recordingFile = null
+        run {
+            val out = rec.stop()
+            if (out != null) {
+                // 时长以文件为准,墙钟只作兜底 —— 4.4s 的录音曾被显示成 0.4s
+                durationMs = MediaCapture.probeDurationMs(out, durationMs)
+                viewModel.attach(
+                    kind = AttachmentKind.VOICE,
+                    uri = androidx.core.content.FileProvider.getUriForFile(
+                        context, "${context.packageName}.fileprovider", out,
+                    ),
+                    mimeType = MediaCapture.VOICE_MIME,
+                    durationMs = durationMs,
+                )
+            }
+        }
+    }
 
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
@@ -379,6 +485,20 @@ fun ChatScreen(
                         isGenerating = isGenerating,
                         isLocked = isLocked,
                         onSend = viewModel::sendMessage,
+                        // ── 采集层 ──
+                        pendingAttachment = pendingAttachment,
+                        isRecording = recorder != null,
+                        onOpenAttachmentSheet = { showAttachmentSheet = true },
+                        onPickCamera = {
+                            requestCameraPermission.launch(android.Manifest.permission.CAMERA)
+                        },
+                        onPickGallery = {
+                            pickImageLauncher.launch(
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                            )
+                        },
+                        onToggleRecord = { if (recorder == null) startRecording() else stopRecording() },
+                        onRemoveAttachment = viewModel::clearAttachment,
                     )
                 }
             },
@@ -475,6 +595,31 @@ fun ChatScreen(
             },
         )
     }
+
+    // 采集入口:附件按钮点开。放在 Scaffold 外层,避免被 bottomBar 的 Column 裁切
+    if (showAttachmentSheet) {
+        ModalBottomSheet(
+            onDismissRequest = { showAttachmentSheet = false },
+            sheetState = rememberModalBottomSheetState(),
+        ) {
+            AttachmentSheet(
+                onPickCamera = {
+                    showAttachmentSheet = false
+                    requestCameraPermission.launch(android.Manifest.permission.CAMERA)
+                },
+                onPickGallery = {
+                    showAttachmentSheet = false
+                    pickImageLauncher.launch(
+                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                    )
+                },
+                onRecordVoice = {
+                    showAttachmentSheet = false
+                    startRecording()
+                },
+            )
+        }
+    }
 }
 
 @Composable
@@ -486,6 +631,14 @@ private fun ChatInputBar(
     isGenerating: Boolean,
     isLocked: Boolean,
     onSend: () -> Unit,
+    // ── 采集层 ──
+    pendingAttachment: PendingAttachment? = null,
+    isRecording: Boolean = false,
+    onOpenAttachmentSheet: () -> Unit = {},
+    onPickCamera: () -> Unit = {},
+    onPickGallery: () -> Unit = {},
+    onToggleRecord: () -> Unit = {},
+    onRemoveAttachment: () -> Unit = {},
 ) {
     Surface(
         color = MaterialTheme.colorScheme.surface,
@@ -533,12 +686,24 @@ private fun ChatInputBar(
             }
             Spacer(Modifier.height(8.dp))
 
+            // 待发附件预览(采集层):发送前让用户看清挂了什么,可一键摘掉
+            if (pendingAttachment != null) {
+                PendingAttachmentChip(
+                    attachment = pendingAttachment,
+                    onRemove = onRemoveAttachment,
+                )
+                Spacer(Modifier.height(6.dp))
+            }
+
             // 输入行
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                IconButton(onClick = { /* TODO: 附件 */ }) {
+                IconButton(
+                    onClick = onOpenAttachmentSheet,
+                    enabled = !isGenerating && !isLocked,
+                ) {
                     Icon(
                         imageVector = Icons.Outlined.AttachFile,
                         contentDescription = "附件",
@@ -564,6 +729,20 @@ private fun ChatInputBar(
                         unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
                     ),
                 )
+                IconButton(
+                    onClick = onToggleRecord,
+                    enabled = !isGenerating && !isLocked,
+                ) {
+                    Icon(
+                        imageVector = if (isRecording) Icons.Outlined.Stop else Icons.Outlined.Mic,
+                        contentDescription = if (isRecording) "停止录音" else "语音消息",
+                        tint = if (isRecording) {
+                            MaterialTheme.colorScheme.error
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                    )
+                }
                 IconButton(onClick = { /* TODO: emoji */ }) {
                     Icon(
                         imageVector = Icons.Outlined.AddReaction,
@@ -584,7 +763,12 @@ private fun ChatInputBar(
                                 ),
                             ),
                         )
-                        .clickable(enabled = input.isNotBlank() && !isGenerating && !isLocked) {
+                        // 附件也算内容:用户可能只发一张图/一段语音而不打字
+                    .clickable(
+                        enabled = (input.isNotBlank() || pendingAttachment != null) &&
+                            !isGenerating && !isLocked,
+                    ) {
+                            android.util.Log.i("ChatScreen", "发送按钮被点击")
                             onSend()
                         },
                     contentAlignment = Alignment.Center,
@@ -604,6 +788,102 @@ private fun ChatInputBar(
                         )
                     }
                 }
+            }
+        }
+    }
+}
+
+// ── 采集层 UI(2026-10-10)────────────────────────────────────────
+
+/**
+ * 附件来源选择弹层。
+ *
+ * 相册走 Photo Picker(免权限),拍照需 CAMERA,录音需 RECORD_AUDIO——
+ * 权限在点击时才申请,不进页面就弹窗。
+ */
+@Composable
+private fun AttachmentSheet(
+    onPickCamera: () -> Unit,
+    onPickGallery: () -> Unit,
+    onRecordVoice: () -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 8.dp),
+    ) {
+        Text(
+            text = "添加附件",
+            style = MaterialTheme.typography.titleMedium,
+            modifier = Modifier.padding(start = 24.dp, bottom = 8.dp),
+        )
+        AttachmentSheetItem(Icons.Outlined.CameraAlt, "拍照", onPickCamera)
+        AttachmentSheetItem(Icons.Outlined.PhotoLibrary, "相册", onPickGallery)
+        AttachmentSheetItem(Icons.Outlined.Mic, "语音消息", onRecordVoice)
+        Spacer(Modifier.height(12.dp))
+    }
+}
+
+@Composable
+private fun AttachmentSheetItem(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 24.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        Spacer(Modifier.width(20.dp))
+        Text(label, style = MaterialTheme.typography.bodyLarge)
+    }
+}
+
+/** 待发附件的预览条 */
+@Composable
+private fun PendingAttachmentChip(
+    attachment: PendingAttachment,
+    onRemove: () -> Unit,
+) {
+    Surface(
+        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f),
+        shape = RoundedCornerShape(12.dp),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(
+            modifier = Modifier.padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                imageVector = when (attachment.kind) {
+                    AttachmentKind.IMAGE -> Icons.Outlined.Image
+                    AttachmentKind.VOICE -> Icons.Outlined.Mic
+                },
+                contentDescription = null,
+                modifier = Modifier.size(18.dp),
+                tint = MaterialTheme.colorScheme.onSecondaryContainer,
+            )
+            Spacer(Modifier.width(10.dp))
+            Text(
+                text = when (attachment.kind) {
+                    AttachmentKind.IMAGE -> "已选择图片"
+                    AttachmentKind.VOICE -> "已录制语音 ${attachment.label}"
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                modifier = Modifier.weight(1f),
+            )
+            IconButton(onClick = onRemove) {
+                Icon(
+                    Icons.Outlined.Close,
+                    contentDescription = "移除附件",
+                    modifier = Modifier.size(16.dp),
+                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                )
             }
         }
     }

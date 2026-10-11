@@ -27,6 +27,7 @@ import com.muse.memory.repo.MessageRepository
 import com.muse.memory.repo.SessionRepository
 import com.muse.persona.PersonaEngine
 import com.muse.persona.PersonaState
+import com.muse.protocol.ContentType
 import com.muse.protocol.Message
 import com.muse.protocol.MessageRole
 import com.muse.protocol.Session
@@ -138,6 +139,12 @@ class ChatViewModel @Inject constructor(
     private val _error = MutableStateFlow<String?>(null)
     val error: StateFlow<String?> = _error.asStateFlow()
 
+    // ---- 待发送附件(采集层入口,2026-10-10)----
+    // 一次只挂一个:先到先得,替换而非堆叠 —— 输入栏只有一格预览位,
+    // 堆叠会让"这条消息带了什么"变得不可预期。
+    private val _pendingAttachment = MutableStateFlow<PendingAttachment?>(null)
+    val pendingAttachment: StateFlow<PendingAttachment?> = _pendingAttachment.asStateFlow()
+
     init {
         viewModelScope.launch {
             personaEngine.ensureInitialized()
@@ -148,6 +155,25 @@ class ChatViewModel @Inject constructor(
 
     fun onInputChange(text: String) {
         _input.value = text
+    }
+
+    /** 挂载图片(拍照或相册);kind 由调用方给定 */
+    fun attach(kind: AttachmentKind, uri: android.net.Uri, mimeType: String, durationMs: Long = 0L) {
+        _pendingAttachment.value = PendingAttachment(
+            kind = kind,
+            uri = uri,
+            mimeType = mimeType,
+            durationMs = durationMs,
+            label = if (kind == AttachmentKind.VOICE) {
+                MediaCapture.formatDuration(durationMs)
+            } else {
+                "照片"
+            },
+        )
+    }
+
+    fun clearAttachment() {
+        _pendingAttachment.value = null
     }
 
     fun switchSession(sessionId: String) {
@@ -193,10 +219,20 @@ class ChatViewModel @Inject constructor(
      * 若无 currentSession,自动创建一个
      */
     fun sendMessage() {
+        android.util.Log.i(
+            "ChatViewModel",
+            "sendMessage 被调用 text=${_input.value.length} attachment=${_pendingAttachment.value?.kind}",
+        )
         val text = _input.value.trim()
-        if (text.isEmpty()) return
+        val attachment = _pendingAttachment.value
+        // 纯附件也要能发(用户可能只发一张图/一段语音,不打字)
+        if (text.isEmpty() && attachment == null) {
+            android.util.Log.w("ChatViewModel", "sendMessage: 空输入且无附件,提前返回")
+            return
+        }
         val persona = (personaState.value as? PersonaState.Active)?.persona
         if (persona == null) {
+            android.util.Log.w("ChatViewModel", "sendMessage: persona 未就绪,提前返回")
             _error.value = "人格引擎未初始化"
             return
         }
@@ -205,31 +241,64 @@ class ChatViewModel @Inject constructor(
             _isGenerating.value = true
             _error.value = null
             try {
-                // 0) 确保有 session
+                // 0) 先算正文:附件优先,没有文字时用附件摘要占位
+                val body = when {
+                    text.isNotEmpty() -> text
+                    attachment?.kind == AttachmentKind.IMAGE -> "[图片]"
+                    attachment?.kind == AttachmentKind.VOICE -> "[语音 ${attachment.label}]"
+                    else -> ""
+                }
+
+                // 1) 确保有 session
                 val sessionId = _currentSessionId.value ?: run {
                     val newSession = sessionRepository.create(
                         personaId = persona.id,
-                        title = text.take(20).ifEmpty { "新会话" },
+                        title = body.take(20).ifEmpty { "新会话" },
                     )
                     _currentSessionId.value = newSession.id
                     newSession.id
                 }
 
-                // 1) 写 user 消息
                 messageRepository.append(
                     sessionId = sessionId,
                     role = MessageRole.USER,
-                    content = text,
+                    content = body,
+                    contentType = when (attachment?.kind) {
+                        AttachmentKind.IMAGE -> ContentType.IMAGE
+                        AttachmentKind.VOICE -> ContentType.VOICE
+                        null -> ContentType.TEXT
+                    },
                 )
 
                 // 2) 调推理(流式:Sprint 59 C4,云端档增量输出;cache/local 单发统一成流事件)
+                // 采集层阶段:附件尚未接入推理,先用可读占位进 prompt。
+                // 后续接 mmproj / ASR 时替换为真实多模态输入,此处不改调用方签名。
+                val inferenceInput = when {
+                    attachment == null -> body
+                    attachment.kind == AttachmentKind.IMAGE && text.isNotEmpty() ->
+                        "$text\n[用户附带了一张图片]"
+                    attachment.kind == AttachmentKind.IMAGE -> "[用户发送了一张图片]"
+                    attachment.kind == AttachmentKind.VOICE && text.isNotEmpty() ->
+                        "$text\n[用户附带了一段语音:${attachment.label}]"
+                    else -> "[用户发送了一段语音:${attachment.label}]"
+                }
                 val request = InferenceRequest(
                     personaType = persona.type,
-                    input = text,
+                    input = inferenceInput,
                     sessionId = sessionId,
                     requiresTools = false,
                     requiresMemory = true,
                     isOffline = networkStatusMonitor.isOffline(), // Sprint 59.6:真实断网检测(ConnectivityManager),替代 Phase D+ 前的硬编码 false
+                    // 采集层附件:VOICE 时 FastPathBackend → MuseLocalProvider 会先做本地 ASR
+                    // 显式映射,不能用 ordinal 对齐:AttachmentKind 是 IMAGE,VOICE;
+                    // ContentType 是 TEXT,IMAGE,VOICE —— 两者下标不一致,
+                    // 按索引取会把 VOICE(1) 映射成 IMAGE(1)。
+                    contentType = when (attachment?.kind) {
+                        AttachmentKind.IMAGE -> com.muse.protocol.ContentType.IMAGE.ordinal
+                        AttachmentKind.VOICE -> com.muse.protocol.ContentType.VOICE.ordinal
+                        null -> com.muse.protocol.ContentType.TEXT.ordinal
+                    },
+                    attachmentUri = attachment?.uri?.toString(),
                 )
                 _streamingText.value = ""
                 var final: InferenceResponse? = null
@@ -257,6 +326,7 @@ class ChatViewModel @Inject constructor(
                 )
 
                 _input.value = ""
+                _pendingAttachment.value = null
             } catch (e: Throwable) {
                 _error.value = "发送失败: ${e.message ?: e::class.java.simpleName}"
             } finally {

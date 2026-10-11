@@ -25,10 +25,12 @@
 
 package com.muse.inference
 
+import com.muse.local.MuseLocalProvider
 import com.muse.memory.repo.MemoryRepository
 import com.muse.protocol.HybridResponse
 import com.muse.protocol.MemoryItem
 import com.muse.protocol.PersonaType
+import com.muse.protocol.SensitiveTextGate
 import com.muse.protocol.hongyuan.HybridRequest
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -41,7 +43,25 @@ import kotlinx.coroutines.withContext
 class FastPathBackend @Inject constructor(
     private val memoryRepository: MemoryRepository,
     private val museHybridDispatcher: MuseHybridDispatcher,
+    private val sensitiveGate: SensitiveTextGate,
+    private val localProvider: MuseLocalProvider,
 ) : InferenceBackend {
+
+    /**
+     * 语音附件在**决策之前**转写成文本。
+     *
+     * 为什么必须在这里、而不是等 MuseLocalProvider 收到请求再转:
+     * 敏感门禁读到的是这段文本。若转写发生在 provider 内部,门禁检查的
+     * 就是 "[用户附带了一段语音:N.N 秒]" 这个占位符 —— 用户用语音说出银行卡号
+     * 就会绕过检查(云端档开启时还会外发)。**转写必须在门禁之前完成。**
+     */
+    private suspend fun resolveVoice(request: InferenceRequest): InferenceRequest {
+        if (request.contentType != com.muse.protocol.ContentType.VOICE.ordinal) return request
+        val uri = request.attachmentUri
+        if (uri.isNullOrBlank()) return request
+        val text = localProvider.transcribeVoice(uri) ?: return request
+        return request.copy(input = text, contentType = 0, attachmentUri = null)
+    }
 
     override val path: InferencePath = InferencePath.FAST_PATH
 
@@ -52,6 +72,31 @@ class FastPathBackend @Inject constructor(
      */
     override val isAvailable: Boolean = true
 
+    /**
+     * mode 决策的唯一入口 —— infer() 与 inferStream() 都走这里。
+     *
+     * 之前两条路径各写一份 mode 逻辑,导致只在 infer() 加了敏感门禁、
+     * inferStream(实际走的路径)完全漏掉,等于门禁形同虚设。**单一入口防漏。**
+     *
+     * 敏感判定:文本命中隐私敏感词(密码/身份证等)时强制本地。这是基座
+     * ruleEngine 的"隐私敏感词"规则结论 —— 它做的是路由决策,不是内容改写
+     * (基座的 core/redact 真脱敏未导出 C-ABI,JNI 拿不到)。
+     */
+    private suspend fun decideMode(
+        request: InferenceRequest,
+        prompt: String,
+    ): HybridMode {
+        if (request.personaType == PersonaType.PRIVATE || request.isOffline) {
+            return HybridMode.OFFLINE
+        }
+        val sensitive = sensitiveGate.check(prompt)
+        if (sensitive.isSensitive) {
+            android.util.Log.i("FastPathBackend", "敏感内容命中(${sensitive.reason}),强制本地")
+            return HybridMode.OFFLINE
+        }
+        return HybridMode.OFFLINE_FIRST
+    }
+
     override suspend fun infer(request: InferenceRequest): InferenceResponse {
         val start = System.currentTimeMillis()
 
@@ -61,16 +106,18 @@ class FastPathBackend @Inject constructor(
         // 自动接管向量 + 图 + BM25 + RRF 融合 + 反投毒检查。
         // 详见 docs/Hongyuan-CABI-gaps.md §缺口 3 + §缺口 7。
         // Workaround grep 锚点: `GAP-3` 出现于此。
+        // 语音先转写 —— 敏感门禁与 prompt 组装都必须在拿到真实文本之后
+        val req = resolveVoice(request)
         val memoryContext = withContext(Dispatchers.IO) {
             memoryRepository.getTopBySalience(
-                personaId = personaKey(request.personaType),
+                personaId = personaKey(req.personaType),
                 minSalience = 0.3f,
                 limit = 5,
             )
         }
 
         // 2. 拼 prompt(含法规硬规则 + 用户上下文 + 记忆)
-        val prompt = buildPrompt(request, memoryContext)
+        val prompt = buildPrompt(req, memoryContext)
 
         // 3. 调 MuseHybridDispatcher(短期 Muse 端;长期 = 鸿元 SDK)
         // mode 决策(2026-09-29 云端档以基座直连 BYO 语义回归):
@@ -78,16 +125,16 @@ class FastPathBackend @Inject constructor(
         //   - isOffline → OFFLINE(断网)
         //   - 其它 → OFFLINE_FIRST(本地先行;用户启用云端档时 remote 为在线主力,
         //     本地 miss/error 降级;未启用时 remote 不可用被自然跳过)
-        val mode = when {
-            request.personaType == PersonaType.PRIVATE || request.isOffline -> HybridMode.OFFLINE
-            else -> HybridMode.OFFLINE_FIRST
-        }
+        val mode = decideMode(req, prompt)
         val hybridRequest = HybridRequest(
             prefix = "muse:fastpath",
             prompt = prompt,
             mode = mode.value,
-            personaId = personaKey(request.personaType),
-            isPrivate = request.personaType == PersonaType.PRIVATE,
+            personaId = personaKey(req.personaType),
+            isPrivate = req.personaType == PersonaType.PRIVATE,
+            // 采集层附件透传:VOICE 时 MuseLocalProvider 会先做本地 ASR 再进 LLM
+            contentType = req.contentType,
+            attachmentUri = req.attachmentUri,
             // Sprint 51:温度 0.3 —— host temp=0 对照显示低温度下约束遵循
             // ("用中文回答"/"只回数字")显著改善;0.7 采样会随机偏离指令
             temperature = 0.3f,
@@ -139,18 +186,16 @@ class FastPathBackend @Inject constructor(
         val start = System.currentTimeMillis()
 
         // 与 infer 相同的记忆取回 + prompt 组装(GAP-3 Workaround 锚点同款)
+        val req = resolveVoice(request)
         val memoryContext = withContext(Dispatchers.IO) {
             memoryRepository.getTopBySalience(
-                personaId = personaKey(request.personaType),
+                personaId = personaKey(req.personaType),
                 minSalience = 0.3f,
                 limit = 5,
             )
         }
-        val prompt = buildPrompt(request, memoryContext)
-        val mode = when {
-            request.personaType == PersonaType.PRIVATE || request.isOffline -> HybridMode.OFFLINE
-            else -> HybridMode.OFFLINE_FIRST
-        }
+        val prompt = buildPrompt(req, memoryContext)
+        val mode = decideMode(req, prompt)
         val hybridRequest = HybridRequest(
             prefix = "muse:fastpath",
             prompt = prompt,
@@ -158,6 +203,11 @@ class FastPathBackend @Inject constructor(
             personaId = personaKey(request.personaType),
             isPrivate = request.personaType == PersonaType.PRIVATE,
             temperature = 0.3f,
+            // 采集层附件:VOICE 时 MuseLocalProvider 会先做本地 ASR 再进 LLM。
+            // 注意 inferStream 自己也构造 HybridRequest(不是复用 infer 的),
+            // 两处都要传,否则流式路径拿不到附件。
+            contentType = request.contentType,
+            attachmentUri = request.attachmentUri,
         )
 
         museHybridDispatcher.dispatchStreamEvents(hybridRequest).collect { ev ->

@@ -51,6 +51,10 @@ endif()
 set(BUILD_SHARED_LIBS ON CACHE BOOL "" FORCE)
 set(LLAMA_BUILD_APP OFF CACHE BOOL "" FORCE)
 set(LLAMA_BUILD_COMMON ON CACHE BOOL "" FORCE)
+# mtmd(多模态投影器:语音 ASR / 图片 VLM)挂在 tools/ 下,
+# llama.cpp 只在 BUILD_TOOLS 开启时才 add_subdirectory(tools),
+# 关掉它 mtmd 目标就不存在,链接报 -lmtmd not found。
+set(LLAMA_BUILD_TOOLS ON CACHE BOOL "" FORCE)
 set(LLAMA_OPENSSL OFF CACHE BOOL "" FORCE)
 set(GGML_NATIVE OFF CACHE BOOL "" FORCE)
 set(GGML_BACKEND_DL ON CACHE BOOL "" FORCE)
@@ -70,6 +74,8 @@ add_library(muse_llama SHARED
 # 改用 muse_llama_jni.cpp nativeInit 阶段 dlopen("libggml-cpu-*.so") 加载 + 调 ggml_backend_cpu_init
 target_link_libraries(muse_llama PRIVATE
     llama
+    llama-common
+    mtmd
     log
     android
 )
@@ -78,5 +84,7 @@ target_link_libraries(muse_llama PRIVATE
 target_include_directories(muse_llama PRIVATE
     ${LLAMA_CPP_DIR}/include
     ${LLAMA_CPP_DIR}/ggml/include
+    ${LLAMA_CPP_DIR}/common
+    ${LLAMA_CPP_DIR}/tools/mtmd
     ${CMAKE_BINARY_DIR}/llama-build/include
 )
