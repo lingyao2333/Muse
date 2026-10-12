@@ -40,6 +40,13 @@ import kotlinx.coroutines.withContext
 @Singleton
 private const val TAG = "MuseLocalProvider"
 
+// ⚠️ 必须 @Singleton:本类持有实例级状态(_loadedState / systemPrompt)。
+// 漏掉时 Dagger 给每个注入点(MuseApp / ChatViewModel / FastPathBackend)各造一个实例,
+// 而底层模型在 C++ 是文件级 static(g_model/g_ctx/g_mtmd)全局共享的 —— 结果:
+// 推理照常能跑(MuseApp 的实例负责 loadModel),但 UI 侧实例的 loadedState 永远 false,
+// 触发 ChatViewModel 的 NEEDS_SETUP 横幅,对着一个真实可用模型谎报"未检测到本地模型"。
+// 2026-10-12 真机截图实锤:徽标显示 qwen35-0.8b·本地 同时横幅说"将由占位服务回答"。
+@Singleton
 class MuseLocalProvider @Inject constructor(
     @ApplicationContext private val context: Context,
     private val llama: MuseLlamaRuntime,
