@@ -65,4 +65,12 @@ data class Message(
     val source: String? = null,
     /** 记忆键列表(本条消息触发的记忆写入) */
     val memoryKeys: List<String> = emptyList(),
+    /**
+     * 附件落盘后的本地绝对路径(IMAGE / VOICE 消息才有,纯文本为 null)
+     *
+     * 存的是 app 私有目录里的稳定路径,不是 Photo Picker / FileProvider 的
+     * 一次性 content:// URI —— 后者重启后可能被回收,历史气泡里的缩略图会变空白。
+     * UI 按 contentType 决定是否渲染它。
+     */
+    val attachmentUri: String? = null,
 )

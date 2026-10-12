@@ -26,7 +26,7 @@ import com.muse.memory.db.entity.SessionEntity
         MessageEntity::class,
         MemoryItemEntity::class,
     ],
-    version = 4,  // GAP-7:M2 → M3 加 8 字段;Sprint 58:messages 加 source 列(详见 Migration.kt)
+    version = 5,  // GAP-7:M2→M3 加 8 字段;Sprint 58:messages 加 source;Sprint 61:messages 加 attachment_uri(详见 Migration.kt)
     exportSchema = true,
 )
 @TypeConverters(

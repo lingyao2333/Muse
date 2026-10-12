@@ -63,4 +63,16 @@ data class MessageEntity(
 
     @ColumnInfo(name = "memory_keys")
     val memoryKeys: List<String> = emptyList(),
+
+    /**
+     * 附件落盘后的本地绝对路径(IMAGE / VOICE 消息才有)
+     *
+     * 为什么存路径而不是原始 content:// URI:Photo Picker 返回的是一次性
+     * content URI,App 重启后可能被回收,聊天历史里的缩略图会变成空白图。
+     * 发送时先把媒体复制进 app 私有目录,再把稳定路径存这里。
+     *
+     * 纯文本消息为 NULL。
+     */
+    @ColumnInfo(name = "attachment_uri")
+    val attachmentUri: String? = null,
 )

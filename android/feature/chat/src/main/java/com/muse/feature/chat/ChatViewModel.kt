@@ -259,6 +259,15 @@ class ChatViewModel @Inject constructor(
                     newSession.id
                 }
 
+                // 1.5) 附件先落盘再入库:Photo Picker / FileProvider 给的都是一次性
+                // content:// URI,App 重启后可能已被回收。落盘后的稳定路径既写进
+                // messages.attachment_uri 供气泡渲染缩略图,也作为推理输入传给 native
+                // (native 认绝对路径最稳,不必再走一遍 contentResolver)。
+                val persisted = attachment?.uri?.let { localProvider.persistAttachment(it.toString()) }
+                if (attachment != null && persisted == null) {
+                    android.util.Log.w("ChatViewModel", "附件落盘失败,仍按原 URI 走推理(该条历史消息将无缩略图)")
+                }
+
                 messageRepository.append(
                     sessionId = sessionId,
                     role = MessageRole.USER,
@@ -268,6 +277,7 @@ class ChatViewModel @Inject constructor(
                         AttachmentKind.VOICE -> ContentType.VOICE
                         null -> ContentType.TEXT
                     },
+                    attachmentUri = persisted,
                 )
 
                 // 2) 调推理(流式:Sprint 59 C4,云端档增量输出;cache/local 单发统一成流事件)
@@ -298,7 +308,8 @@ class ChatViewModel @Inject constructor(
                         AttachmentKind.VOICE -> com.muse.protocol.ContentType.VOICE.ordinal
                         null -> com.muse.protocol.ContentType.TEXT.ordinal
                     },
-                    attachmentUri = attachment?.uri?.toString(),
+                    // 优先传落盘后的稳定路径;落盘失败才退回原始 content:// URI
+                    attachmentUri = persisted ?: attachment?.uri?.toString(),
                 )
                 _streamingText.value = ""
                 var final: InferenceResponse? = null

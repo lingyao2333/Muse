@@ -80,3 +80,19 @@ val MIGRATION_3_4 = object : Migration(3, 4) {
         db.execSQL("ALTER TABLE messages ADD COLUMN source TEXT")
     }
 }
+
+/**
+ * Migration 4 → 5:Sprint 61 采集层附件落盘路径
+ *
+ * messages 加 1 列:
+ *   attachment_uri TEXT — 附件复制进 app 私有目录后的绝对路径(IMAGE/VOICE 才有)
+ *
+ * 为什么存路径而不是 content:// URI:Photo Picker / FileProvider 返回的都是
+ * 一次性 URI,App 重启后可能已被回收 —— 聊天历史里的缩略图会变空白。
+ * 纯文本历史行该列为 NULL,气泡按 contentType 决定是否渲染附件,不受影响。
+ */
+val MIGRATION_4_5 = object : Migration(4, 5) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE messages ADD COLUMN attachment_uri TEXT")
+    }
+}

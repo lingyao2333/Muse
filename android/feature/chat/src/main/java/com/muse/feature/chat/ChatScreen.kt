@@ -551,6 +551,8 @@ fun ChatScreen(
                         text = msg.content,
                         isUser = msg.role == MessageRole.USER,
                         source = messageBadge(msg),
+                        // Sprint 61:附件落盘路径,非空则渲染真实缩略图取代 "[图片]" 占位
+                        attachmentPath = msg.attachmentUri,
                     )
                 }
                 // Sprint 59 C4:流式生成气泡(增量渲染;完成后并入消息列表)

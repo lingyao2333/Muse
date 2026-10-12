@@ -12,6 +12,7 @@ import com.muse.memory.crypto.DatabaseKeyProvider
 import com.muse.memory.db.MIGRATION_1_2
 import com.muse.memory.db.MIGRATION_2_3
 import com.muse.memory.db.MIGRATION_3_4
+import com.muse.memory.db.MIGRATION_4_5
 import com.muse.memory.db.MuseDatabase
 import com.muse.memory.db.dao.MemoryDao
 import com.muse.memory.db.dao.MessageDao
@@ -56,7 +57,7 @@ object MemoryModule {
             MuseDatabase.DATABASE_NAME,
         )
             .openHelperFactory(factory)
-            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4) // M2-B.5 + GAP-7 + Sprint 58
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5) // M2-B.5 + GAP-7 + Sprint 58 + Sprint 61
             .build()
     }
 

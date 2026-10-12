@@ -15,7 +15,9 @@
 package com.muse.local
 
 import android.content.Context
+import android.net.Uri
 import android.util.Log
+import android.webkit.MimeTypeMap
 import com.muse.llama.MuseLlamaRuntime
 import com.muse.protocol.ContentType
 import com.muse.protocol.HybridResponse
@@ -174,7 +176,7 @@ class MuseLocalProvider @Inject constructor(
     // 原始输出 1073 字符里清洗后只剩 40 字,多出来的全是浪费的 token 与延迟。
     suspend fun describeImage(uriString: String, question: String, maxTokens: Int = 128): String? {
         if (!llama.isLoaded() || !llama.hasProjector()) return null
-        val path = copyToCache(uriString) ?: return null
+        val path = localFileFor(uriString) ?: return null
         val t0 = System.currentTimeMillis()
         val text = llama.describeImage(path, question, maxTokens)
         Log.i(TAG, "视觉描述耗时 ${System.currentTimeMillis() - t0}ms: $text")
@@ -189,7 +191,7 @@ class MuseLocalProvider @Inject constructor(
      */
     suspend fun transcribeVoice(uriString: String, maxTokens: Int = 256): String? {
         if (!llama.isLoaded() || !llama.hasProjector()) return null
-        val path = copyToCache(uriString) ?: return null
+        val path = localFileFor(uriString) ?: return null
         val raw = llama.transcribe(path, maxTokens)
         val text = llama.stripAsrEnvelope(raw)
         if (text.isBlank()) {
@@ -221,7 +223,7 @@ class MuseLocalProvider @Inject constructor(
             Log.w(TAG, "VOICE 请求但未加载投影器(ASR 模型),跳过转写")
             return request.prompt
         }
-        val path = copyToCache(uri) ?: return request.prompt
+        val path = localFileFor(uri) ?: return request.prompt
         val raw = llama.transcribe(path, maxTokens = request.maxTokens.coerceAtMost(256))
         val text = llama.stripAsrEnvelope(raw)
         if (text.isBlank()) {
@@ -233,17 +235,70 @@ class MuseLocalProvider @Inject constructor(
     }
 
     /** content:// / file:// → 缓存里的真实文件路径,mtmd 只能按路径读 */
-    private fun copyToCache(uri: String): String? = try {
-        val src = android.net.Uri.parse(uri)
-        val out = java.io.File(context.cacheDir, "asr/${System.currentTimeMillis()}.wav")
-        out.parentFile?.mkdirs()
-        context.contentResolver.openInputStream(src)?.use { i ->
-            out.outputStream().use { o -> i.copyTo(o) }
+    /**
+     * 把 content:// / file:// / 裸绝对路径统一解析成 app 可读的本地文件。
+     *
+     * 三种输入都要接:
+     *  - `content://` Photo Picker / FileProvider 的一次性 URI → 复制进 cache
+     *  - `file://` 本地文件 → 复制(保险,避免跨目录权限差异)
+     *  - 裸绝对路径(Sprint 61 起 ChatViewModel 落盘后传进来的就是它)→ 直接用
+     *
+     * ⚠️ 扩展名按 MIME 推断后保留:旧实现一律写 `asr/<ts>.wav`,图片虽然靠
+     * mtmd 魔数嗅探侥幸能读,但目录和扩展名都是错的,排障时极具误导性。
+     * 旧的 `> 44` 长度阈值同样是抄 WAV 头来的,对图片没有意义。
+     */
+    private fun localFileFor(uriOrPath: String): String? = try {
+        if (!uriOrPath.contains("://")) {
+            // 裸绝对路径:已经是落盘后的稳定文件,不必再复制一份
+            java.io.File(uriOrPath).takeIf { it.isFile && it.canRead() }?.absolutePath
+        } else {
+            val src = Uri.parse(uriOrPath)
+            val mime = runCatching { context.contentResolver.getType(src) }.getOrNull()
+            val ext = mime?.let { MimeTypeMap.getSingleton().getExtensionFromMimeType(it) } ?: "bin"
+            val out = java.io.File(context.cacheDir, "media/${System.currentTimeMillis()}.$ext")
+            out.parentFile?.mkdirs()
+            context.contentResolver.openInputStream(src)?.use { i ->
+                out.outputStream().use { o -> i.copyTo(o) }
+            }
+            out.takeIf { it.length() > 0 }?.absolutePath
         }
-        out.takeIf { it.length() > 44 }?.absolutePath
     } catch (e: Exception) {
-        Log.w(TAG, "copyToCache 失败: ${e.message}")
+        Log.w(TAG, "localFileFor 失败: ${e.message}")
         null
+    }
+
+    /**
+     * 把待发送的附件复制进 **app 私有目录**(filesDir),返回稳定绝对路径。
+     *
+     * 供 ChatViewModel 在**发送瞬间**调用:Photo Picker / FileProvider 给的都是
+     * 一次性 URI,App 重启后可能已被回收,聊天历史里的缩略图会变成空白图。
+     * 落盘后把路径存进 `messages.attachment_uri`,重启后仍能渲染。
+     *
+     * 与 [localFileFor] 的区别:那个写 cacheDir(可被系统清),这个写 filesDir(持久)。
+     */
+    suspend fun persistAttachment(uriString: String): String? = withContext(Dispatchers.IO) {
+        try {
+            if (!uriString.contains("://")) {
+                // 注意:不能把 return@withContext 单独写一行
+                // 换行即视为无返回值语句,下一行的表达式会变成死代码
+                return@withContext java.io.File(uriString)
+                    .takeIf { it.isFile && it.canRead() }?.absolutePath
+            }
+            val src = Uri.parse(uriString)
+            val mime = runCatching { context.contentResolver.getType(src) }.getOrNull()
+            val ext = mime?.let { MimeTypeMap.getSingleton().getExtensionFromMimeType(it) } ?: "bin"
+            val dir = java.io.File(context.filesDir, "media").apply { mkdirs() }
+            val out = java.io.File(dir, "${System.currentTimeMillis()}.$ext")
+            context.contentResolver.openInputStream(src)?.use { i ->
+                out.outputStream().use { o -> i.copyTo(o) }
+            }
+            out.takeIf { it.length() > 0 }?.also {
+                Log.i(TAG, "附件落盘 ${it.name} (${it.length() / 1024}KB)")
+            }?.absolutePath
+        } catch (e: Exception) {
+            Log.w(TAG, "persistAttachment 失败: ${e.message}")
+            null
+        }
     }
 
     override suspend fun complete(request: HybridRequest): HybridResponse? {
@@ -265,6 +320,29 @@ class MuseLocalProvider @Inject constructor(
             }
             else -> transcribeIfVoice(request)
         }
+        // 图片分支直接返回视觉描述,不再过第二遍 LLM。
+        //
+        // 两条理由:
+        // 1) 语义:describeImage 输出的就是回答本身,再让 LLM “回应一段描述”
+        //    只是多一次无意义的重复推理,多花一次整轮生成。
+        // 2) 正义:mtmd 视觉 pass 留下脏的 KV 缓存状态,后续 nativeComplete 虽调了
+        //    llama_memory_clear,但 llama_decode 仍会在 ggml 里无限自转
+        //    (实测现场:tokenize 158 之后无一行日志,CPU 长时间占 326%,3 分钟不出结果)。
+        //    图片不走第二遍,就不会触发。
+        //
+        // 语音不同:ASR 转写后必须过 LLM 变成对话回答,那条路径仍需复测。
+        if (request.contentType == ContentType.IMAGE.ordinal) {
+            val cleaned = llama.stripThinking(userText.orEmpty())
+            return HybridResponse.Success(
+                output = cleaned,
+                source = "local",
+                latencyMs = (System.currentTimeMillis() - start).toInt(),
+                fromCache = false,
+                fromLocal = true,
+                fromOnline = false,
+            )
+        }
+
         val spec = applyChatTemplate(userText)
         val output = withContext(Dispatchers.IO) {
             llama.complete(

@@ -35,6 +35,7 @@ class MessageRepository @Inject constructor(
         inferencePath: String? = null,
         source: String? = null,
         memoryKeys: List<String> = emptyList(),
+        attachmentUri: String? = null,
     ): Message {
         val entity = MessageEntity(
             id = java.util.UUID.randomUUID().toString(),
@@ -47,6 +48,7 @@ class MessageRepository @Inject constructor(
             inferencePath = inferencePath,
             source = source,
             memoryKeys = memoryKeys,
+            attachmentUri = attachmentUri,
         )
         messageDao.upsert(entity)
         sessionRepository.incrementMessageCount(sessionId)
@@ -88,5 +90,6 @@ class MessageRepository @Inject constructor(
         inferencePath = inferencePath,
         source = source,
         memoryKeys = memoryKeys,
+        attachmentUri = attachmentUri,
     )
 }
