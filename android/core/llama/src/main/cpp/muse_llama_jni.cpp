@@ -37,6 +37,41 @@ static llama_model   * g_model   = nullptr;
 static llama_context * g_ctx     = nullptr;
 static bool           g_inited  = false;
 
+// 重建 context 时要复用同一套 params(见 reset_context_after_mtmd)
+static llama_context_params g_ctx_params = llama_context_default_params();
+
+/**
+ * mtmd(视觉 / ASR)推理结束后把 context 整个重建。
+ *
+ * 为什么要重建而不是 llama_memory_clear:模型是 hybrid 架构(注意力 + recurrent
+ * 状态),投影器与音频/图像编码器已经把 KV 和 recurrent 缓冲写脏,而
+ * llama_memory_clear(mem, true) 清不干净。实测后果是**紧接着的 prefill
+ * llama_decode 无限自转** —— CPU 占满(326%)、无任何日志、不返回,UI 上表现为
+ * 发完消息永远等不到回复。
+ *
+ * 实锤记录(2026-10-12,x86_64 emulator,qwen35-0.8b + mmproj):
+ *   multimodal: 557 chars generated, 总计=35732ms
+ *   nativeComplete: tokenized 158 prompt tokens      <-- 之后无一行日志,3 分钟不出结果
+ * nativeComplete 自己的生成循环有 512 次上限,所以卡的是 prefill 那一次 decode。
+ *
+ * 重建只换 KV/recurrent 缓冲,模型权重(g_model)不动,投影器 g_mtmd 也与
+ * context 无绑定(mtmd 的 eval 接口每次显式传 lctx),所以开销只是一次
+ * buffer 分配,量级在毫秒到百毫秒。
+ */
+static void reset_context_after_mtmd() {
+    if (!g_model || !g_ctx) return;
+    using clk = std::chrono::steady_clock;
+    auto t0 = clk::now();
+    llama_free(g_ctx);
+    g_ctx = llama_init_from_model(g_model, g_ctx_params);
+    if (!g_ctx) {
+        LOGe("reset_context_after_mtmd: 重建 context 失败,上下文已无法使用");
+        return;
+    }
+    auto ms = (long long) std::chrono::duration_cast<std::chrono::milliseconds>(clk::now() - t0).count();
+    LOGi("reset_context_after_mtmd: context 重建完成 %lldms(n_ctx=%u)", ms, (unsigned) llama_n_ctx(g_ctx));
+}
+
 // 多模态投影器(mtmd):语音 ASR / 图片 VLM 共用。
 // 与主模型是**两个独立 GGUF** —— 主模型 g_model,投影器 g_mtmd。
 // 装在 g_model 上的语音模型(如 Qwen3-ASR)本身就是完整 causal LM,
@@ -217,6 +252,7 @@ Java_com_muse_llama_MuseLlamaRuntime_nativeLoadModel(
     if (nt[0] != '\0') ctxParams.n_threads = atoi(nt);
     ctxParams.n_batch = kNBatch;
 
+    g_ctx_params = ctxParams;   // reset_context_after_mtmd 要复用
     g_ctx = llama_init_from_model(g_model, ctxParams);
     if (!g_ctx) {
         LOGe("nativeLoadModel: failed to create context");
@@ -568,6 +604,15 @@ static std::string muse_multimodal_generate(const std::string & mediaPath,
                                             const std::string & userPrompt,
                                             int maxTokens) {
     if (!g_model || !g_ctx || !g_mtmd) return "";
+
+    // åå£ä¹è¦éå»ºä¸æ¬¡:ä¸ä¸è½®ææ¬çæä¼å¨ context éæ³¨å backend sampler,
+    // è llama_context::decode å¨ has_samplers ä¸ºçæ¶ä¼æ ¸éª
+    // n_outputs_max_per_seq ââ ä¸å¼  1080x1920 å¾æå¼æ 2000+ token,
+    // ç¬¬äºæ¬¡è§è§è°ç¨å°±æ¯è¿ä¹è¢« decode() return -1 ææç
+    // (å®é´:ç¬¬ä¸æ¬¡ multimodal eval_rc=0,ç¬¬äºæ¬¡ eval_rc=-1,ç¼ç åªè± 20ms å°±éåº)ã
+    // åªå¨å¤å©æåºå£éå»ºä¿®ä¸äºè¿ä¸ªé®é¢,ä¸¤å¤´é½è¦ã
+    reset_context_after_mtmd();
+
     auto t0 = std::chrono::steady_clock::now();
 
     // 1) 解码媒体 → mtmd bitmap(音频仅支持 wav/mp3/flac;AAC 不支持,故采集层输出 WAV)
@@ -698,6 +743,11 @@ static std::string muse_multimodal_generate(const std::string & mediaPath,
 
     mtmd_input_chunks_free(chunks);
     mtmd_bitmap_free(res.bitmap);
+
+    // 出口必须重建:视觉和 ASR 共用本函数,两者都会留下脏的 hybrid memory。
+    // 语音路径尤其依赖它 —— ASR 转写之后还要过一次 LLM 变成对话回答。
+    reset_context_after_mtmd();
+
     return out;
 }
 
