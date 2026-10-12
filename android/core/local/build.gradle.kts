@@ -50,4 +50,7 @@ dependencies {
     // 仪器测试:MuseLocalProviderBatteryInstrumentedTest 走真实生产入口跑题库
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation("androidx.test:runner:1.6.2")
+
+    // JVM 单测:MuseLocalProviderVisionPromptTest 锁住视觉问句抽取(纯函数,秒级)
+    testImplementation(libs.junit)
 }

@@ -203,9 +203,11 @@ class MuseLlamaRuntime {
      * x86_64 软渲染下实测),比文本生成慢两个数量级。**必须异步预编码,不能同步等。**
      *
      * @param imagePath 本地图片路径(JPEG/PNG 等 mtmd 支持的格式)
-     * @param question  用户的问题;留空则让模型详细描述
+     * @param question  给视觉模型的指令。**不要传空串**:2026-10-12 实测传空串会让
+     *                 模型自由发挥编造细节(把状态栏时间读成 7:23,实际 6:50)。
+     *                 没有默认值是刻意的 —— 让编译器逼调用方显式决定用哪条指令。
      */
-    fun describeImage(imagePath: String, question: String = "", maxTokens: Int = 128): String {
+    fun describeImage(imagePath: String, question: String, maxTokens: Int = 128): String {
         if (!loaded || !hasProjector()) return ""
         val raw = nativeDescribeImage(imagePath, question, maxTokens)
         // 视觉生成同样会吐 <think> 块(实测首字符就是),不过滤会直接显示给用户
