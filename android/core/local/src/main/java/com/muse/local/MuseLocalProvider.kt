@@ -124,7 +124,9 @@ class MuseLocalProvider @Inject constructor(
      *
      * @return 模型对图片的回答;不具备条件时返回 null
      */
-    suspend fun describeImage(uriString: String, question: String = "", maxTokens: Int = 256): String? {
+    // 128 而不是 256:实测 256 时模型会先吐一整段 <think> 思考,
+    // 原始输出 1073 字符里清洗后只剩 40 字,多出来的全是浪费的 token 与延迟。
+    suspend fun describeImage(uriString: String, question: String = "", maxTokens: Int = 128): String? {
         if (!llama.isLoaded() || !llama.hasProjector()) return null
         val path = copyToCache(uriString) ?: return null
         val t0 = System.currentTimeMillis()

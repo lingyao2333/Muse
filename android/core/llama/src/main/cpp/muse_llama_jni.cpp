@@ -16,6 +16,7 @@
 #include <dlfcn.h>
 #include <cstdint>
 #include <cstring>
+#include <chrono>
 #include <string>
 #include <vector>
 #include <sys/stat.h>
@@ -567,11 +568,14 @@ static std::string muse_multimodal_generate(const std::string & mediaPath,
                                             const std::string & userPrompt,
                                             int maxTokens) {
     if (!g_model || !g_ctx || !g_mtmd) return "";
+    auto t0 = std::chrono::steady_clock::now();
 
-    // 1) 解码音频 → mtmd bitmap(仅支持 wav/mp3/flac;AAC 不支持,故采集层输出 WAV)
+    // 1) 解码媒体 → mtmd bitmap(音频仅支持 wav/mp3/flac;AAC 不支持,故采集层输出 WAV)
     mtmd_helper_init_opt opt = mtmd_helper_init_opt_default();
+    auto t_pre = std::chrono::steady_clock::now();
     mtmd_helper_bitmap_wrapper res =
         mtmd_helper_bitmap_init_from_file(g_mtmd, mediaPath.c_str(), false, opt);
+    auto t_after_pre = std::chrono::steady_clock::now();
     if (!res.bitmap) {
         LOGe("multimodal: cannot decode media '%s'", mediaPath.c_str());
         return "";
@@ -649,9 +653,14 @@ static std::string muse_multimodal_generate(const std::string & mediaPath,
     const int n_batch = kNBatch;
     rc = mtmd_helper_eval_chunks(g_mtmd, g_ctx, chunks, 0, 0, n_batch, true, &new_past);
     // eval 失败必须显式报出来 —— 之前这里静默返回空串,40 秒白跑也不知道原因
-    LOGi("multimodal: tokens=%zu n_pos=%lld n_ctx=%d eval_rc=%d",
+    auto t_after_eval = std::chrono::steady_clock::now();
+    using clk = std::chrono::steady_clock;
+    auto ms = [](clk::time_point a, clk::time_point b) -> long long {
+        return (long long) std::chrono::duration_cast<std::chrono::milliseconds>(b - a).count();
+    };
+    LOGi("multimodal: tokens=%zu n_pos=%lld n_ctx=%d eval_rc=%d | 预处理=%lldms 编码=%lldms",
          mtmd_helper_get_n_tokens(chunks), (long long) new_past,
-         (int) llama_n_ctx(g_ctx), rc);
+         (int) llama_n_ctx(g_ctx), rc, ms(t0, t_after_pre), ms(t_after_pre, t_after_eval));
     if (rc != 0) {
         LOGe("multimodal: eval_chunks 失败 rc=%d(可能图片 token 超出 ctx)", rc);
     }
@@ -682,7 +691,9 @@ static std::string muse_multimodal_generate(const std::string & mediaPath,
             pos++;
         }
         llama_sampler_free(smpl);
-                LOGi("multimodal: %d chars generated", (int) out.size());
+                auto t_done = std::chrono::steady_clock::now();
+        LOGi("multimodal: %d chars generated, 生成=%lldms, 总计=%lldms",
+             (int) out.size(), ms(t_after_eval, t_done), ms(t0, t_done));
     }
 
     mtmd_input_chunks_free(chunks);
