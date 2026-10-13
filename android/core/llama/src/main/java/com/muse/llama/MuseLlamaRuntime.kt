@@ -33,15 +33,26 @@ class MuseLlamaRuntime {
         private set
 
     /**
-     * 进程级初始化(只调一次)
+     * 进程级初始化(可重复调用,nativeInit 内部对已初始化的情况是 no-op)
      *
      * 加载 CPU backend + llama_backend_init
      */
     suspend fun init() {
         withContext(Dispatchers.IO) {
             nativeInit()
+            backendReady = true
         }
     }
+
+    /**
+     * native 侧后端是否已初始化。
+     *
+     * 必须跟 [unload] 一起维护:nativeUnload 会 `llama_backend_free()` 并把
+     * native 的 g_inited 置 false,而 nativeLoadModel 开头就是
+     * `if (!g_inited) return -1`。不跟踪这个状态,"卸载后再加载"会静默失败。
+     */
+    @Volatile
+    private var backendReady = false
 
     /**
      * 加载 GGUF 模型
@@ -59,6 +70,12 @@ class MuseLlamaRuntime {
         // 换模型 = 换 template + 换投影器,两样都要重新探测
         thinkingTagsCache = null
         projectorName = null
+        // ⚠️ unload() 会连后端一起拆(llama_backend_free + g_inited=false),
+        // 而 nativeLoadModel 开头是 `if (!g_inited) return -1`。原来只在进程启动时
+        // init 一次,单次卸载只发生在退出,所以这个洞一直没人碰到;
+        // 单槽换入换出(语音时把 ASR 换进来)第一次让"卸载后再加载"成为常规路径,
+        // 不补这一下会直接拿到 -1、表现为"ASR 模型加载失败"。
+        if (!backendReady) nativeInit()
         val result = nativeLoadModel(modelPath, nCtx, nThreads)
         loaded = (result == 0)
         if (loaded) modelName = modelPath.substringAfterLast('/')
@@ -86,17 +103,24 @@ class MuseLlamaRuntime {
     }
 
     /**
-     * 释放模型 + context
+     * 释放模型 + context **以及后端**
      *
-     * 不释放 backend(可再次 loadModel)
+     * ⚠️ 这里曾经写着"不释放 backend(可再次 loadModel)"——与实现相反。
+     * nativeUnload 会 `llama_backend_free()` 并把 g_inited 置 false,而
+     * nativeLoadModel 开头是 `if (!g_inited) return -1`。
+     * 原来只在进程退出时 unload 一次,所以这条错误注释一直没造成后果;
+     * 单槽换入换出让"卸载后再加载"成了常规路径,必须由 [loadModel] 自己补 init。
+     * 现在 backendReady 会在此置 false,loadModel 见到 false 会重新 nativeInit。
      */
     suspend fun unload() {
         withContext(Dispatchers.IO) {
             nativeUnload()
             thinkingTagsCache = null
+            projectorName = null
         }
         loaded = false
         modelName = null
+        backendReady = false
     }
 
     /**

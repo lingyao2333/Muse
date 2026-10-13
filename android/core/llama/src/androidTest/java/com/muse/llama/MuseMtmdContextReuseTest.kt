@@ -23,8 +23,8 @@
 // 跑法:
 //   adb shell mkdir -p /sdcard/Android/data/com.muse.llama.test/files
 //   adb push <任意图片> /sdcard/Android/data/com.muse.llama.test/files/probe.png
-//   adb push qwen35-0.8b.gguf /data/local/tmp/q.gguf
-//   adb push qwen35-0.8b-mmproj.gguf /data/local/tmp/mp.gguf
+//   adb push qwen35-0.8b.gguf /data/local/tmp/chat.gguf
+//   adb push qwen35-0.8b-mmproj.gguf /data/local/tmp/chat-mmproj.gguf
 //   ./gradlew :core:llama:connectedDebugAndroidTest \
 //       -Pandroid.testInstrumentationRunnerArguments.class=com.muse.llama.MuseMtmdContextReuseTest
 
@@ -47,14 +47,14 @@ class MuseMtmdContextReuseTest {
 
     @Before
     fun setUp(): Unit = runBlocking {
-        val main = listOf(File("/data/local/tmp/q.gguf"))
+        val main = listOf(File("/data/local/tmp/chat.gguf"))
             .firstOrNull { it.isFile && it.length() > 100L * 1024 * 1024 }
-        val proj = File("/data/local/tmp/mp.gguf")
+        val proj = File("/data/local/tmp/chat-mmproj.gguf")
         if (main == null || !proj.isFile) {
             throw IllegalStateException(
                 "缺少 fixture,需先 adb push:\n" +
-                    "  adb push qwen35-0.8b.gguf        /data/local/tmp/q.gguf\n" +
-                    "  adb push qwen35-0.8b-mmproj.gguf /data/local/tmp/mp.gguf"
+                    "  adb push qwen35-0.8b.gguf        /data/local/tmp/chat.gguf\n" +
+                    "  adb push qwen35-0.8b-mmproj.gguf /data/local/tmp/chat-mmproj.gguf"
             )
         }
         rt = MuseLlamaRuntime()
@@ -77,10 +77,7 @@ class MuseMtmdContextReuseTest {
      */
     @Test
     fun 多模态之后文本生成仍能正常返回() = runBlocking {
-        val probe = File(
-            InstrumentationRegistry.getInstrumentation().targetContext.getExternalFilesDir(null),
-            "probe.png",
-        )
+        val probe = File("/data/local/tmp/probe.png")
         assertTrue("缺少探测图,请先 push 到 ${probe.parent}", probe.isFile)
 
         // 1) 先跑一次多模态,把 hybrid memory 写脏
@@ -110,10 +107,7 @@ class MuseMtmdContextReuseTest {
      */
     @Test
     fun 两次多模态之间文本生成也能返回() = runBlocking {
-        val probe = File(
-            InstrumentationRegistry.getInstrumentation().targetContext.getExternalFilesDir(null),
-            "probe.png",
-        )
+        val probe = File("/data/local/tmp/probe.png")
         assertTrue("缺少探测图", probe.isFile)
 
         repeat(2) { i ->

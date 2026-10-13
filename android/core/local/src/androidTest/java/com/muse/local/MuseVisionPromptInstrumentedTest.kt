@@ -36,17 +36,17 @@ class MuseVisionPromptInstrumentedTest {
     @Before
     fun setUp(): Unit = runBlocking {
         val mainModel = listOf(
-            File("/data/local/tmp/q.gguf"),                     // qwen35-0.8b
+            File("/data/local/tmp/chat.gguf"),                     // qwen35-0.8b
             File("/data/local/tmp/qwen2.5-1.5b-instruct-q4_k_m.gguf"),
         ).firstOrNull { it.isFile && it.length() > 100L * 1024 * 1024 }
         val projector = listOf(
-            File("/data/local/tmp/mp.gguf"),                     // qwen35-0.8b-mmproj
+            File("/data/local/tmp/chat-mmproj.gguf"),                     // qwen35-0.8b-mmproj
         ).firstOrNull { it.isFile && it.length() > 10L * 1024 * 1024 }
         if (mainModel == null || projector == null) {
             throw IllegalStateException(
                 "缺少 fixture。需先 adb push 模型与投影器到 /data/local/tmp/\n" +
-                    "  adb push qwen35-0.8b.gguf        /data/local/tmp/q.gguf\n" +
-                    "  adb push qwen35-0.8b-mmproj.gguf /data/local/tmp/mp.gguf\n" +
+                    "  adb push qwen35-0.8b.gguf        /data/local/tmp/chat.gguf\n" +
+                    "  adb push qwen35-0.8b-mmproj.gguf /data/local/tmp/chat-mmproj.gguf\n" +
                     "  adb push <带小字的截图>          /sdcard/vision_probe.png"
             )
         }
@@ -70,8 +70,9 @@ class MuseVisionPromptInstrumentedTest {
         // app 直读 /sdcard 顶层文件(logcat: MediaProvider Permission ... is denied),
         // 而 Android/data/<自己的包>/ 是 app 唯一能自由读写的外部路径。
         val instr = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
-        val probeDir = instr.targetContext.getExternalFilesDir(null)
-        val probe = File(probeDir, "vision_probe.png")
+        // 放 /data/local/tmp:放 app 外部专属目录会被 connectedAndroidTest 结束时的卸载删除,
+        // 卸载后 adb 无权重建。scoped storage 拒的是 /sdcard 顶层,tmp 不在其列。
+        val probe = File("/data/local/tmp/vision_probe.png")
         assertTrue(
             "缺少探测图,请先执行:\n" +
                 "  adb shell mkdir -p /sdcard/Android/data/com.muse.local.test/files\n" +

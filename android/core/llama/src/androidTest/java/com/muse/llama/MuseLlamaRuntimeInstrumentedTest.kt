@@ -49,14 +49,16 @@ class MuseLlamaRuntimeInstrumentedTest {
         //      (listFiles() 返 null)但可按完整路径直接打开,所以要写死文件名
         val instr = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation()
         val gguf = listOf(
+            "chat.gguf",                                   // qwen35-0.8b(当前生产模型)
             "qwen2.5-1.5b-instruct-q4_k_m.gguf",   // Sprint 49 默认(中文 instruct)
             "tinyllama-1.1b-chat-v1.0.Q4_K_M.gguf", // Sprint 44-48 验证用(Llama2)
         ).map { File("/data/local/tmp/$it") }.firstOrNull { it.isFile }
             ?: instr.context.getExternalFilesDir(null)?.listFiles()?.firstOrNull { it.name.endsWith(".gguf") }
         if (gguf == null) {
             throw IllegalStateException(
-                "Test precondition failed: no .gguf in /data/local/tmp/ or external files dir. Push one:\n" +
-                "  adb push tinyllama-1.1b-chat-v1.0.Q4_K_M.gguf /data/local/tmp/"
+                "Test precondition failed: no .gguf in /data/local/tmp/. Push:\n" +
+                    "  adb push qwen35-0.8b-q4_k_m.gguf  /data/local/tmp/chat.gguf\n" +
+                    "  adb push qwen35-0.8b-mmproj.gguf /data/local/tmp/chat-mmproj.gguf (视觉与 ASR 测试都要)"
             )
         }
         modelPath = gguf.absolutePath

@@ -104,19 +104,36 @@ class LocalModelManager @Inject constructor(
         private const val MIN_MODEL_BYTES = 100_000_000L // 与 MuseApp 加载阈值一致
     }
 
-    /** 扫描 models 目录,返回按大小降序的模型列表(isSelected 由 ViewModel 合并) */
+    /**
+     * 这些文件名属于语音识别包,**不是聊天模型**。
+     *
+     * 必须排除,否则会出很难查的错:resolveModelPath() 的兜底规则是
+     * "选中 > 默认名 > 最大的 .gguf",而 Qwen3-ASR-0.6B(804MB)比
+     * Qwen3.5-0.8B(532MB)还大 —— 一旦用户装了语音包又没手动选过模型,
+     * 启动就会把 ASR 模型当聊天模型加载,而它没有对应的
+     * `<stem>-mmproj.gguf`,于是"语音能转写、聊天全废"。
+     * (2026-10-13 装 ASR 包后首次启动实锤)
+     */
+    private fun isAsrPackFile(name: String): Boolean =
+        AsrModelCatalog.list().any { it.modelFileName == name || it.projectorFileName == name }
+
+    /** 扫描 models 目录,返回按大小降序的**聊天模型**列表(语音包文件已排除) */
     fun listModels(): List<ModelFileInfo> {
-        val files = modelsDir.listFiles { f -> f.isFile && f.name.endsWith(".gguf") } ?: emptyArray()
+        val files = modelsDir.listFiles { f ->
+            f.isFile && f.name.endsWith(".gguf") && !isAsrPackFile(f.name)
+        } ?: emptyArray()
         return files.map { ModelFileInfo(it.name, it.length(), isSelected = false) }
             .sortedByDescending { it.sizeBytes }
     }
 
-    /** 启动加载用:选中 > 默认名 > 最大的 .gguf(挂起,启动协程内调用) */
+    /** 启动加载用:选中 > 默认名 > 最大的聊天模型 .gguf(语音包文件已排除) */
     suspend fun resolveModelPath(): String? {
         val selected = context.localModelDataStore.data.map { it[selectedKey] }.first()
-        val candidates = modelsDir.listFiles { f -> f.isFile && f.name.endsWith(".gguf") }
-            ?.filter { it.length() >= MIN_MODEL_BYTES }
-            ?.sortedByDescending { it.length() } ?: emptyList()
+        val candidates = modelsDir.listFiles { f ->
+            f.isFile && f.name.endsWith(".gguf") &&
+                !isAsrPackFile(f.name) &&
+                f.length() >= MIN_MODEL_BYTES
+        }?.sortedByDescending { it.length() } ?: emptyList()
         val chosen = candidates.firstOrNull { it.name == selected }
             ?: candidates.firstOrNull { it.name == DEFAULT_MODEL_NAME }
             ?: candidates.firstOrNull()

@@ -219,8 +219,20 @@ class MuseLocalProvider @Inject constructor(
             Log.w(TAG, "VOICE 请求缺少 attachmentUri,按纯文本处理")
             return request.prompt
         }
+
+        // 优先走单槽换入:当前挂的是聊天模型 + 视觉投影器,而 Qwen3.5 的 mmproj
+        // 只吃图片不吃音频,拿它转写必然失败。必须把 ASR 那对文件换进来。
+        val modelsDir = currentModelPath?.let { java.io.File(it).parentFile }
+        val pack = AsrModelCatalog.DEFAULT
+        if (modelsDir != null && pack.isInstalled(modelsDir)) {
+            transcribeWithSwap(pack, uri, request.maxTokens.coerceAtMost(256))
+                ?.let { return it }
+            Log.w(TAG, "换入转写失败,退回下方原路径")
+        }
+
+        // 原路径:当前模型自带的投影器已经能吃音频(比如直接把 ASR 设成了常驻聊天模型)
         if (!llama.hasProjector()) {
-            Log.w(TAG, "VOICE 请求但未加载投影器(ASR 模型),跳过转写")
+            Log.w(TAG, "VOICE 请求但既无 ASR 包也无当前投影器,跳过转写")
             return request.prompt
         }
         val path = localFileFor(uri) ?: return request.prompt
@@ -392,23 +404,141 @@ class MuseLocalProvider @Inject constructor(
         withContext(Dispatchers.IO) {
         val ok = llama.loadModel(modelPath, nCtx = nCtx)
         _loadedState.value = ok
-        if (ok) loadSiblingProjector(modelPath)
+        if (ok) {
+            currentModelPath = modelPath
+            loadSiblingProjector(modelPath)
+        }
         ok
     }
 
-    private fun loadSiblingProjector(modelPath: String) {
+    /** 当前已加载的主模型绝对路径;ASR 换入时需要它才知道该换回谁 */
+    @Volatile
+    private var currentModelPath: String? = null
+
+    /**
+     * 装载投影器。
+     *
+     * 默认按 `<模型名去扩展名>-mmproj.gguf` 约定找;但 Qwen3-ASR 实际发布的是
+     * `qwen3-asr-0.6b-q8_0.gguf` + `qwen3-asr-0.6b-mmproj.gguf` —— 去掉量化后缀
+     * 才对得上。靠字符串约定猜早晚出错,所以 [explicitProjectorName] 让调用方
+     * (即 AsrModelCatalog)显式声明。
+     */
+    private fun loadSiblingProjector(modelPath: String, explicitProjectorName: String? = null) {
         try {
             val f = java.io.File(modelPath)
-            val proj = java.io.File(f.parentFile, "${f.nameWithoutExtension}-mmproj.gguf")
+            val projName = explicitProjectorName ?: "${f.nameWithoutExtension}-mmproj.gguf"
+            val proj = java.io.File(f.parentFile, projName)
             if (proj.isFile && proj.length() > 1024) {
                 val r = llama.loadProjector(proj.absolutePath)
                 Log.i(TAG, "投影器 ${proj.name} 装载=$r")
             } else {
-                Log.i(TAG, "未找到同名投影器(${proj.name}),按纯文本模型处理")
+                Log.i(TAG, "未找到投影器(${proj.name}),按纯文本模型处理")
             }
         } catch (e: Exception) {
             Log.w(TAG, "投影器装载异常,忽略: ${e.message}")
         }
+    }
+
+    /** 内部:指定投影器名加载模型(换入路径用) */
+    private suspend fun loadModelInternal(
+        modelPath: String,
+        nCtx: Int = 4096,
+        projectorName: String? = null,
+    ): Boolean = withContext(Dispatchers.IO) {
+        val ok = llama.loadModel(modelPath, nCtx = nCtx)
+        _loadedState.value = ok
+        if (ok) {
+            currentModelPath = modelPath
+            loadSiblingProjector(modelPath, projectorName)
+        }
+        ok
+    }
+
+    private suspend fun unloadInternal() = withContext(Dispatchers.IO) {
+        llama.unload()
+        _loadedState.value = false
+    }
+
+    /** 找回聊天模型配对的投影器文件名,供换回时精确恢复 */
+    private fun projectorNameFor(modelPath: String): String? =
+        java.io.File(modelPath).let { f ->
+            java.io.File(f.parentFile, "${f.nameWithoutExtension}-mmproj.gguf")
+                .takeIf { it.isFile }?.name
+        }
+
+    private suspend fun restoreChatModel(chatPath: String, projectorName: String?): Boolean {
+        // ⚠️ 必须先卸载再加载:nativeLoadModel 开头是 `if (g_model) return -2`。
+        // 漏掉这次卸载就会拿 -2,表现为"换回耗时 49ms 且恢复=false"。
+        unloadInternal()
+        val ok = loadModelInternal(chatPath, nCtx = 4096, projectorName = projectorName)
+        if (!ok) Log.e(TAG, "聊天模型恢复失败! 下次对话会走占位服务")
+        return ok
+    }
+
+    /**
+     * 语音路径的换入换出:单槽架构下把 ASR 模型换进来转写,写完再换回聊天模型。
+     *
+     * 为什么不做成"双模型常驻":常驻要 0.53 + 0.20 + 0.80 = **1.53GB**,
+     * 超 owner 定的 1GB 红线;换入换出只多付几秒而常驻不变。
+     * 实测一轮 0.8B 换入换出约 4.5 秒(emulator),真机 ARM 待复测。
+     *
+     * @return 转写文本;任一环节失败返回 null(调用方降级为纯文本回复)
+     */
+    suspend fun transcribeWithSwap(pack: AsrModelPack, uriString: String, maxTokens: Int = 256): String? {
+        val path = localFileFor(uriString) ?: run {
+            Log.w(TAG, "transcribeWithSwap: 音频文件解析失败")
+            return null
+        }
+        val chatPath = currentModelPath
+        if (chatPath == null) {
+            Log.w(TAG, "transcribeWithSwap: 聊天模型未加载,无法在换出后恢复")
+            return null
+        }
+        val modelsDir = java.io.File(chatPath).parentFile
+        val asrModel = pack.modelPath(modelsDir)
+        val asrProjPath = pack.projectorPath(modelsDir)
+        if (asrProjPath == null || !java.io.File(asrProjPath).isFile) {
+            Log.w(TAG, "ASR 投影器缺失:${pack.projectorFileName},语音不可用")
+            return null
+        }
+        val chatProj = projectorNameFor(chatPath)
+
+        // 换出聊天模型
+        val tSwapOut = System.currentTimeMillis()
+        unloadInternal()
+        val swapOutMs = System.currentTimeMillis() - tSwapOut
+
+        // 换入 ASR
+        val tSwapIn = System.currentTimeMillis()
+        val ok = loadModelInternal(asrModel, nCtx = 4096, projectorName = java.io.File(asrProjPath).name)
+        if (!ok) {
+            Log.e(TAG, "ASR 模型加载失败,尝试恢复聊天模型")
+            restoreChatModel(chatPath, chatProj)
+            return null
+        }
+        val swapInMs = System.currentTimeMillis() - tSwapIn
+
+        // 转写
+        val tAsr = System.currentTimeMillis()
+        val raw = llama.transcribe(path, maxTokens)
+        val asrMs = System.currentTimeMillis() - tAsr
+
+        // 换回聊天模型(推理继续要用它,不能留着 ASR)
+        val tBack = System.currentTimeMillis()
+        val backOk = restoreChatModel(chatPath, chatProj)
+        val backMs = System.currentTimeMillis() - tBack
+
+        val text = llama.stripAsrEnvelope(raw)
+        Log.i(
+            TAG,
+            "ASR 换出=${swapOutMs}ms 换入=${swapInMs}ms 转写=${asrMs}ms 换回=${backMs}ms 恢复=$backOk | " +
+                "转写 ${raw.length}→${text.length} 字符: $text",
+        )
+        if (text.isBlank()) {
+            Log.w(TAG, "ASR 转写为空 (raw=${raw.take(80)})")
+            return null
+        }
+        return text
     }
 
     /**
