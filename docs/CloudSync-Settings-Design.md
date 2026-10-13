@@ -2,7 +2,7 @@
 
 > **状态**:🟢 设计完成,实装留待 `:feature:settings`(Sprint 27.12)
 > **日期**:2026-09-15
-> **关联**:[`feedback-cloud-default-off-opt-in.md`](../../Users/Administrator/.zcode/cli/memories/projects/ai-project-15a32ab77d686a09/memory/feedback/feedback-cloud-default-off-opt-in.md)
+> **关联**:`feedback-cloud-default-off-opt-in.md`(设计决策记录,未入库)
 > **核心原则**:**隐私优先(privacy-first)**,云端默认关闭,opt-in 启用
 
 ---

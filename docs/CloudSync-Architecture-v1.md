@@ -3,7 +3,7 @@
 > **状态**:🟢 设计完成,实装开始
 > **日期**:2026-09-16
 > **核心原则**:**4 层隐私防护**(数据边界 / 颗粒化同意 / E2E 加密 / 可审计可撤销)
-> **关联**:[`feedback-personal-privacy-isolation.md`](../../Users/Administrator/.zcode/cli/memories/projects/ai-project-15a32ab77d686a09/memory/feedback/feedback-personal-privacy-isolation.md)
+> **关联**:`feedback-personal-privacy-isolation.md`(设计决策记录,未入库)
 
 ---
 

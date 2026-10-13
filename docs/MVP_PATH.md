@@ -327,7 +327,7 @@ M2 MVP 完成的判定（2026-09-20 已 9/10 完成,第 10 项受 Sprint 28.1 �
 ## 参考
 
 - 边界判定：[`ARCHITECTURE_BOUNDARIES.md`](ARCHITECTURE_BOUNDARIES.md)
-- 协议 spec：[`api-protocol.md`](api-protocol.md)
+- 协议 spec：[`api-protocol.md`](../../MuseCloud/docs/INTEGRATION_MUSE.md)
 - 加密落地：[`architecture/crypto-spec.md`](architecture/crypto-spec.md)
 - 推理路由：[`architecture/inference-routing.md`](architecture/inference-routing.md)
 - 数据模型：[`architecture/data-model.md`](architecture/data-model.md)

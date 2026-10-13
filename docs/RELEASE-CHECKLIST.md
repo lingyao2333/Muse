@@ -1,8 +1,9 @@
 # Muse 发布保留项清单(RELEASE-CHECKLIST)
 
-> 2026-10-05 建立。当前状态:**可打包、可测试、可内部验证**;本文列出对外发布给最终用户前必须处理或如实标注的保留项。
+> 2026-10-05 建立，2026-10-13 更新。当前状态:**可打包、可测试、可内部验证**;本文列出对外发布给最终用户前必须处理或如实标注的保留项。
 > 基线:Muse `aeea84f`(Sprint 60)/ GrandSource `29f0fa5`(高危修复包)/ AAR `v45.33.0` sha `054983b6…dc73`。
-> 三层测试基线:全仓 JVM 单测全绿 + 根级 instrumented 104 用例全绿 + UI 冒烟闭环(注册→助记词→chat→回复)。
+> 三层测试基线(2026-10-13 实测):全仓 JVM 单测 **560** 个全绿 + 根级 instrumented **110** 用例全绿 + UI 冒烟闭环(注册→助记词→chat→回复)。
+> 测试环境与 fixture 准备见 [TESTING-GUIDE.md](TESTING-GUIDE.md);:core:llama / :core:local 依赖 GGUF fixture,缺失时报"缺少 fixture"而非"用例通过"。
 
 ## A. 发布阻塞项(不改不能发)
 
@@ -26,8 +27,11 @@
 ## D. 发布前回归清单(每次发版跑一遍)
 
 1. `./gradlew testDebugUnitTest` — 全仓 JVM 单测
-2. `./gradlew connectedDebugAndroidTest` — 全模块 instrumented(基线 104 用例)
-3. 模拟器 UI 冒烟:注册→助记词→chat 发消息→回复+徽标(账号 `muse.smoke@test.local` 已就位于 AVD `muse_test`)
+2. 准备 fixture(见 [TESTING-GUIDE.md §1.3](TESTING-GUIDE.md))，然后 `./gradlew connectedDebugAndroidTest` — 全模块 instrumented(基线 110 用例)
+3. 模拟器 UI 冒烟:注册→助记词→chat 发消息→回复+徽标(账号 `muse.smoke@test.local` 已就位于 AVD `muse_test_34`)
+3.1 徽标与横幅一致性:徽标显示 `qwen35-0.8b · 本地` 时不得同时出现"未检测到可用本地模型"横幅(两者矛盾 = `MuseLocalProvider` 被重复注入)
+3.2 图片链路:附件→相册→选图→发送,气泡内应渲染真实缩略图,回复应对图片内容作出具体描述
+3.3 语音链路(需**真机**，模拟器无真实麦克风输入):录音→发送→logcat 确认 `ASR 换出=... 恢复=true`
 4. PRIVATE 档验证:开启 PRIVATE 人格后发消息,确认 `HongyuanRemoteProvider.complete` 第一行拦截(数据不出设备)
 5. 断网验证:关闭模拟器网络(FVD Extended Control → Cellular off),确认消息仍可走本地档(OFFLINE 槽位)
 6. `checkAarIntegrity` / `checkJnaContractAlign` 随构建自动执行,绿为准

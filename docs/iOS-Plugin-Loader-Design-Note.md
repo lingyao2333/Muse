@@ -31,7 +31,7 @@ iOS 上 RSI 的核心机制**不需要** Plugin Loader:
 
 ## 3. 未来实现路径(参考)
 
-详细的 iOS 实现方案已在 [Plugin-SPI-Architecture.md §12](../Plugin-SPI-Architecture.md) 完整记录。要点:
+详细的 iOS 实现方案已在 [Plugin-SPI-Architecture.md §12](Plugin-SPI-Architecture.md) 完整记录。要点:
 
 ### 3.1 App bundle 结构
 

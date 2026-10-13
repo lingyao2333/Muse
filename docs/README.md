@@ -15,7 +15,10 @@
 | **协作层** | [`../AGENTS.md`](../AGENTS.md) | 协作者 | 加入团队前 |
 | **架构层** | [`ARCHITECTURE_BOUNDARIES.md`](ARCHITECTURE_BOUNDARIES.md) | 架构师 / 跨仓开发者 | 涉及多仓改动前 |
 | **实施层** | [`MVP_PATH.md`](MVP_PATH.md) | 开发者 | 准备开工 |
-| **协议层** | [`api-protocol.md`](api-protocol.md) | 客户端开发者 | 接入 muse-cloud |
+| **测试层** | [`TESTING-GUIDE.md`](TESTING-GUIDE.md) | 开发 / 测试 | **开工前先看这里** |
+| **测试层** | [`MULTIMODAL-TESTING.md`](MULTIMODAL-TESTING.md) | 开发 / 测试 | 图片 / 语音链路 |
+| **发布层** | [`RELEASE-CHECKLIST.md`](RELEASE-CHECKLIST.md) | owner / 发布负责人 | 发版前 |
+| **协议层** | [`../../MuseCloud/docs/INTEGRATION_MUSE.md`](../../MuseCloud/docs/INTEGRATION_MUSE.md) | 客户端开发者 | 接入 muse-cloud |
 | **专题层** | [`architecture/`](architecture/) | 领域工程师 | 各专项 |
 | **变更层** | [`../CHANGELOG.md`](../CHANGELOG.md) | 所有人 | 每次升级看 |
 
@@ -138,8 +141,11 @@
 | 加密方案 | [`../SPEC.md §6`](../SPEC.md#6-加密方案) + [`architecture/crypto-spec.md`](architecture/crypto-spec.md) |
 | 推理路由 | [`../SPEC.md §10`](../SPEC.md#10-推理路由inference-router) + [`architecture/inference-routing.md`](architecture/inference-routing.md) |
 | 跨会话连续性 / 情感记忆 / 任务续接 | [`architecture/cross-session-continuity.md`](architecture/cross-session-continuity.md) |
-| 同步策略 | [`../SPEC.md §9`](../SPEC.md#9-同步策略) + [`api-protocol.md`](api-protocol.md) |
+| 同步策略 | [`../SPEC.md §9`](../SPEC.md#9-同步策略) + [`../../MuseCloud/docs/INTEGRATION_MUSE.md`](../../MuseCloud/docs/INTEGRATION_MUSE.md) |
 | 与基座/云/Muse 边界 | [`ARCHITECTURE_BOUNDARIES.md`](ARCHITECTURE_BOUNDARIES.md) |
 | 我今天该干什么 | [`MVP_PATH.md`](MVP_PATH.md) |
+| 怎么跑测试 / fixture 怎么准备 | [`TESTING-GUIDE.md`](TESTING-GUIDE.md) |
+| 图片识别 / 语音转写怎么测 | [`MULTIMODAL-TESTING.md`](MULTIMODAL-TESTING.md) |
+| 发版前要处理什么 | [`RELEASE-CHECKLIST.md`](RELEASE-CHECKLIST.md) |
 | muse-cloud 怎么启动 | [`../../MuseCloud/QUICKSTART.md`](../../MuseCloud/QUICKSTART.md) |
-| 客户端怎么调 muse-cloud | [`api-protocol.md`](api-protocol.md) + [`../../MuseCloud/docs/INTEGRATION_MUSE.md`](../../MuseCloud/docs/INTEGRATION_MUSE.md) |
+| 客户端怎么调 muse-cloud | [`../../MuseCloud/docs/INTEGRATION_MUSE.md`](../../MuseCloud/docs/INTEGRATION_MUSE.md) |
