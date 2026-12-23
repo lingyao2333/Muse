@@ -233,8 +233,9 @@ Hilt 注入 MuseLocalProvider 单例
      ├─ ggml_backend_load_all()      ← NDK r26 编译的 ggml CPU 后端
      ├─ llama_backend_init()           ← llama.cpp 全局初始化
      └─ 设置 log handler(由 NDK 输出到 logcat MuseApp tag)
-  2. 检查 filesDir/models/qwen2.5-1.5b-instruct-q4_k_m.gguf
-     ├─ 存在(>100MB) → museLocal.loadModel(...)  → 加载 ~1.1 GB GGUF 到手机内存
+  2. 解析 filesDir/models/ 下的聊天模型(选中 > 默认 Qwen3.5-0.8B > 最大的 .gguf;
+     语音包与 mmproj 投影器会被排除)
+     ├─ 存在(>100MB) → museLocal.loadModel(...)  → 加载 ~508 MiB GGUF 到手机内存
      └─ 不存在 → logcat 警告"please push GGUF model to:<path>"
   3. logcat 状态:
      ├─ 成功:"✓ Model loaded — FastPathBackend will use local inference"
@@ -247,14 +248,20 @@ Hilt 注入 MuseLocalProvider 单例
 # 1. 装 APK
 adb install -r app\build\outputs\apk\debug\app-debug.apk
 
-# 2. 推模型到设备(~1.1 GB Q4_K_M;Sprint 44 推荐 Qwen2.5-1.5B-Instruct)
-adb push "E:\ai_model\phone\qwen2.5-1.5b-instruct-q4_k_m.gguf" \
-    /sdcard/Android/data/com.muse.app.debug/files/models/
-
-# 或者手拷(模拟器):
-adb shell mkdir -p /sdcard/Android/data/com.muse.app.debug/files/models/
-adb push "E:\ai_model\phone\qwen2.5-1.5b-instruct-q4_k_m.gguf" \
-    /sdcard/Android/data/com.muse.app.debug/files/models/
+# 2. 放模型到设备(三条路,任选其一)
+#
+# 2a. 应用内下载(推荐,2026-10 起可用)
+#     设置 → AI 模型 → 下载推荐模型 → 选 "Qwen3.5-0.8B(默认 · 视觉兼容)"
+#     直链:https://hf-mirror.com/unsloth/Qwen3.5-0.8B-GGUF/resolve/main/Qwen3.5-0.8B-Q4_K_M.gguf
+#     视觉投影器(可选,198 MiB,与主模型同目录自动配对):
+#     https://hf-mirror.com/lmstudio-community/Qwen3.5-0.8B-GGUF/resolve/main/mmproj-Qwen3.5-0.8B-BF16.gguf
+#
+# 2b. 从本机导入(设置 → AI 模型 → 选择文件,SAF,无需网络)
+#
+# 2c. adb 推送到 app 私有目录(models 在 context.filesDir 下,不是外部存储)
+adb push "E:\ai_model\phone\Qwen3.5-0.8B-Q4_K_M.gguf" /data/local/tmp/
+adb shell run-as com.muse.app.debug mkdir -p files/models
+adb shell "cat /data/local/tmp/Qwen3.5-0.8B-Q4_K_M.gguf | run-as com.muse.app.debug sh -c 'cat > files/models/Qwen3.5-0.8B-Q4_K_M.gguf'"
 
 # 3. 重启 app
 adb shell am force-stop com.muse.app.debug
@@ -266,7 +273,7 @@ adb logcat -d -s MuseApp:V -s muse_llama:V -s FastPathBackend:V
 # 期望输出:
 # I/MuseApp: onCreate: MuseApp start (Phase F: llama.cpp integration)
 # I/MuseApp: MuseLocalProvider initialized
-# I/MuseApp: Loading model: /data/data/com.muse.app.debug/files/models/qwen2.5-1.5b-instruct-q4_k_m.gguf (~1.1 GB)
+# I/MuseApp: Loading model: /data/data/com.muse.app.debug/files/models/Qwen3.5-0.8B-Q4_K_M.gguf (~533 MB)
 # I/MuseApp: ✓ Model loaded — FastPathBackend will use local inference
 ```
 

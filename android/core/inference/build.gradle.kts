@@ -22,6 +22,7 @@ android {
 
     defaultConfig {
         minSdk = 33  // 传递依赖 :core:local → :core:llama(minSdk 33);androidTest APK 清单合并要求 consumer ≥ provider
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     compileOptions {
@@ -30,6 +31,12 @@ android {
     }
     kotlinOptions {
         jvmTarget = "17"
+    }
+    // MuseLlamaRuntime 走真实 native .so,必须 legacy packaging:
+    // 否则 .so 留在 base.apk 内,nativeInit 的 dladdr 自推导路径拿不到
+    // ggml_backend_load_all_from_path 需要的目录(Sprint 48 踩过,加载必失败)
+    packaging {
+        jniLibs { useLegacyPackaging = true }
     }
 }
 
@@ -57,4 +64,9 @@ dependencies {
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
     testImplementation(libs.mockk) // NetworkStatusMonitorTest:mock ConnectivityManager/NetworkCapabilities
+
+    // 仪器测试:MemoryUtilityInstrumentedTest 走真实 llama.cpp 端侧推理做记忆效用评测
+    androidTestImplementation(libs.androidx.junit)
+    androidTestImplementation("androidx.test:runner:1.6.2")
+    androidTestImplementation(project(":core:llama")) // MuseLlamaRuntime(真实 native .so)
 }

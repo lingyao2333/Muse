@@ -250,48 +250,19 @@ class FastPathBackend @Inject constructor(
      * 3. 角色
      * 4. 记忆上下文
      * 5. 用户输入
+     *
+     * 实现搬到 [MemoryPromptAssembly](格式可枚举:DIALOGUE 生产默认 /
+     * KEY_VALUE Sprint 51 之前的旧格式 / FLAT_FACT 实验格式),
+     * 让生产链路与端到端评测共用同一份实现。
      */
     private fun buildPrompt(
         request: InferenceRequest,
         memoryContext: List<MemoryItem>,
-    ): String = buildString {
-        // 1. 法规硬规则(不可变)
-        appendLine("# 灵犀 Muse · 你的 AI 第二大脑")
-        appendLine()
-        appendLine("## 法规合规硬规则(不可变)")
-        appendLine("1. 所有回复代表 Muse,不是真人。")
-        appendLine("2. 不提供医疗诊断、法律意见、心理咨询专业结论。")
-        appendLine("3. 不涉及未成年人色情、暴力、毒品。")
-        appendLine("4. 自杀/自残关键词 → 推 010-82951332 心理热线。")
-        // 规则 5("由 AI 生成"标识)由 ChatScreen 消息气泡的 UI 徽标负责 ——
-        // Sprint 51 实测:写进 prompt 会让模型把水印复述进正文,与徽标重复
-        appendLine()
-
-        // 2. 角色
-        appendLine("## 角色")
-        appendLine("Persona: ${request.personaType.name}")
-        appendLine()
-
-        // 3. 记忆上下文(对话体 —— Sprint 51 实测 key=value 格式对 1.5B 模型
-        //    的记忆回溯不可用,模型只会复读水印;对话体更贴合 ChatML 训练分布)
-        if (memoryContext.isNotEmpty()) {
-            appendLine("## 此前对话摘要")
-            memoryContext.forEach { item ->
-                val idx = item.value.indexOf(" → ")
-                if (idx > 0) {
-                    appendLine("用户: ${item.value.substring(0, idx)}")
-                    appendLine("助手: ${item.value.substring(idx + 3)}")
-                } else {
-                    appendLine("- ${item.value}")
-                }
-            }
-            appendLine()
-        }
-
-        // 4. 用户输入
-        appendLine("## 用户输入")
-        appendLine(request.input)
-    }
+    ): String = MemoryPromptAssembly.build(
+        personaType = request.personaType,
+        userInput = request.input,
+        memoryContext = memoryContext,
+    )
 
     private fun personaKey(type: PersonaType): String = "persona-${type.name}"
 

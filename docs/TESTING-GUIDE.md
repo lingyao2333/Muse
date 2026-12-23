@@ -10,7 +10,7 @@
 
 | 套件 | 用例数 | 耗时 | 依赖 |
 |---|---|---|---|
-| instrumented 合计 | **110** | ~4 分钟(模拟器) | 设备 + GGUF fixture |
+| instrumented 合计 | **109**(105 执行 + 4 跳过) | ~4 分钟(模拟器) | 设备 + GGUF fixture |
 | ├ `:core:hongyuan` | 38 | ~30s | 无 |
 | ├ `:example-plugin` | 35 | ~1min | 无 |
 | ├ `:core:plugin` | 15 | ~30s | 无 |
@@ -18,7 +18,12 @@
 | ├ `:app` | 6 | ~30s | 无 |
 | ├ `:core:local` | 4 | ~1min | **GGUF + 投影器 + 语音样本** |
 | └ `:core:memory` | 3 | ~20s | 无 |
-| JVM 单测合计 | **560**(60 个文件) | ~2min | example-plugin 需先出双 ABI .so |
+| JVM 单测合计 | **516**(62 个文件;440 执行 + 76 跳过) | ~2min | example-plugin 需先出双 ABI .so |
+
+> 跳过的 76 个是环境门禁,不是失败:`:core:hongyuan` 的 JNA 用例(54)需要 native .so、
+> `:feature:sync` 的 Keystore 用例(22)需要 Android,二者在纯 JVM 上必然跳过。
+> instrumented 另有 4 个 `Ed25519AndroidTest` 跳过 —— 该 emulator 镜像不含 Ed25519 JCA
+> provider,用例用 `Assume` 跳过而非失败。**统计时按"执行/跳过"分开数,别把跳过算进全绿。**
 
 > 注意:**不能只看 `:core:llama`/`:core:local` 绿就说端侧没问题**,这两套依赖 fixture,
 > fixture 缺失时会报"缺少 fixture"而不是"用例通过"。
@@ -53,6 +58,16 @@
 
 > ⚠️ `Muse/models/` 里还有 qwen2.5 / tinyllama / qwen1_5 几个早期模型和三个 `.so`,
 > **不是当前测试用的**。当前生产模型与多模态投影器都在 `E:\dev\llm-models\`。
+
+> ⚠️ **启动模拟器必须显式给内存,否则 fixture 用例会被 OOM 打断**:
+> `muse_test_34.avd/config.ini` 里 `hw.ramSize=1536M`,直接 `emulator -avd muse_test_34`
+> 起只有约 2.5GB / 可用约 1GB,ASR 换入换出(峰值约 1GB 权重)必挂。要带:
+> ```bash
+> export ANDROID_AVD_HOME='E:\dev\.android\avd'
+> "$ANDROID_HOME/emulator/emulator.exe" -avd muse_test_34 -no-snapshot-load -memory 6144 -no-boot-anim
+> ```
+> 不设 `ANDROID_AVD_HOME` 会报 `Unknown AVD name [muse_test_34]`。
+> userdata(`userdata-qemu.img.qcow2`)跨重启保留,已注册的账号不会丢。
 
 ### 1.3 测试 fixture(必须手动准备,不入仓库)
 
@@ -214,6 +229,17 @@ cd ../../ && ./gradlew :core:hongyuan:checkAarIntegrity :core:hongyuan:connected
 9. **模拟器 `/data` 分区只有 5.8GB**:多套大模型 fixture 装不下,会导致
    `INSTALL_FAILED_INSUFFICIENT_STORAGE` 或 `No space left on device`。
    `adb shell rm -f /data/local/tmp/*.gguf` 可临时腾出约 2.3GB。
+   **实测(2026-10-13):根级 `connectedDebugAndroidTest` 一把跑会撞这个坑** ——
+   前面的模块跑完即卸载腾地,后面的模块装测试 APK 时就 `INSTALL_FAILED_INSUFFICIENT_STORAGE`
+   而**不是测试失败**(gradle 报 `Task :xxx:connectedDebugAndroidTest FAILED` 但该模块结果 XML 里
+   `tests=0`)。判定方法:看 `androidTest-results/.../TEST-*.xml` 的 `tests` 是不是 0。
+   补救(不动 fixture):先清掉命名统一前遗留的 `/data/local/tmp/llm/minicpm4-0.5b.gguf`(约 272MB,
+   权威副本在 `E:\dev\llm-models\minicpm4-0.5b.gguf`),再把失败模块**分批**重跑:
+   ```bash
+   ./gradlew :app:connectedDebugAndroidTest :core:inference:connectedDebugAndroidTest \
+             :feature:chat:connectedDebugAndroidTest :feature:persona:connectedDebugAndroidTest \
+             :feature:settings:connectedDebugAndroidTest :feature:splash:connectedDebugAndroidTest
+   ```
 10. **模型铁律:GGUF 文件名 ≠ 模板家族**。`:core:llama` 的
     `test4_chatml_template_reply_quality` 按 Qwen 系列设计,推 tinyllama(Zephyr 格式)必挂。
 

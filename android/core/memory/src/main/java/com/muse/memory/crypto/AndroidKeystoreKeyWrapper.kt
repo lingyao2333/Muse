@@ -98,6 +98,12 @@ class AndroidKeystoreKeyWrapper @Inject constructor(
             builder.setUserAuthenticationParameters(0, KeyProperties.AUTH_BIOMETRIC_STRONG)
         }
         // NOBIO 模式: 不调 setUserAuthenticationRequired = 默认 false
+        //
+        // ⚠️ 必须 init(builder.build()):KeyGenerator 拿到 spec 才知道 alias/用途/算法参数,
+        // 不 init 就 generateKey() 会在平台侧抛 IllegalStateException("Not initialized")。
+        // 2026-10-22 实测:release 包(非 debuggable → 走本实现而非 SoftwareFallback)
+        // 首次启动必崩,debug+emulator 走软件回退所以从未暴露。
+        keyGen.init(builder.build())
         return keyGen.generateKey()
     }
 

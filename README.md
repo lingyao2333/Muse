@@ -45,7 +45,8 @@
 
 | 模型 | 量化 | 设备 | 状态 |
 |------|------|------|------|
-| **TinyLlama-1.1B-Chat-v1.0** | Q4_K_M | 端侧首选(手机/平板, ~0.7GB) | ✅ Sprint 44 owner 决策("文字的 + 能用的");Meta Llama2 架构;HF 社区 GGUF;llama.cpp v0.4.0 兼容 |
+| **Qwen3.5-0.8B** | Q4_K_M | 端侧首选(手机/平板, 508 MiB) | ✅ 2026-10 定版;APK 内真实链路 41 题 **75.6 分 / 831ms 每题**,两变体均第一;**带视觉投影器** → 图片能力白拿(同一主模型 + 198 MiB mmproj);来源 `unsloth/Qwen3.5-0.8B-GGUF` |
+| TinyLlama-1.1B-Chat-v1.0 | Q4_K_M | 备选(~0.7GB) | ⚠️ 已弃用为默认(Sprint 44 时代选型),质量与速度均劣于 0.8B,仅留作极低端设备兜底 |
 | **MiniCPM-3-4B**(候选) | Q4 | 桌面端(深度推理, ~2.5GB) | 🟡 后续 Sprint 候选 |
 | **端侧 LoRA 自训练** | 数据不是模型 | 全部平台 | ✅ `feedback-lora-training-is-allowed-on-device`(LoRA 是数据不是模型,Promoter/Trainer/Signer 在 GrandSource,Muse 端只 consumer) |
 | **MuseCloud 透明 LLM** | — | MuseCloud 持有 OpenAI/DeepSeek/Claude 等第三方 key,Muse 端用 access_token 自动调用 | ✅ Sprint 42 占位 MuseRemoteProvider(等 MuseCloud 仓补 `/api/v1/chat/completions` endpoint) |

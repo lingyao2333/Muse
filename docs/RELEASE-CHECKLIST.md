@@ -8,8 +8,9 @@
 ## A. 发布阻塞项(不改不能发)
 
 - [ ] **A1. MuseCloud 服务地址**:`app/build.gradle.kts` `MUSE_CLOUD_BASE_URL` 当前编译期写死 `http://localhost:8443/`。发布前指向真实部署环境(注意 prod 配置是 `https://115.191.42.13/` 走 HTTPS)并重新打包;注册/登录/同步全部依赖它。
-- [ ] **A2. 签名**:当前 release APK 未配置正式签名(占位 debug 签名)。上渠道前配置 release keystore + `minifyEnabled` 混淆规则复核(R8 已跑通)。
+- [ ] **A2. 签名**:~~未配置正式签名~~ → 已配好生产 keystore(Sprint 39/40,`android/keystore.properties` + `muse-release-production.jks`,CN=Muse Release,SHA-256 `c8e3366e…0f9f`)。2026-10-22 实测 release APK 签名有效(v2 方案),R8 混淆跑通。上渠道前仍需复核 `minifyEnabled` 混淆规则。
 - [ ] **A3. 合规**:中国境内发布需备案/软著/等保(见 2026-09-20 融资调研结论:不公开仓库,主动避免监管视野)。
+- [x] ~~A4. release 首启崩溃~~ → 2026-10-22 实测发现并修复:`AndroidKeystoreKeyWrapper.generateMasterKey()` 构造了 `KeyGenParameterSpec` 却从未 `keyGen.init(builder.build())`,release 包(非 debuggable → 走 Keystore 分支)首次启动必抛 `IllegalStateException: Not initialized`。**debug+emulator 走 `SoftwareFallbackKeyWrapper` 所以从未暴露,真机 release 是唯一暴露路径**。修复后重建 → 装 → 启动正常。
 
 ## B. 功能保留项(可发布但需修复或如实标注)
 
@@ -33,5 +34,8 @@
 3.2 图片链路:附件→相册→选图→发送,气泡内应渲染真实缩略图,回复应对图片内容作出具体描述
 3.3 语音链路(需**真机**，模拟器无真实麦克风输入):录音→发送→logcat 确认 `ASR 换出=... 恢复=true`
 4. PRIVATE 档验证:开启 PRIVATE 人格后发消息,确认 `HongyuanRemoteProvider.complete` 第一行拦截(数据不出设备)
+   > ⚠️ 实测(2026-10-13):开了 muse-cloud 同步后**切不到 PRIVATE 人格** —— 确认弹窗自己就写着
+   > "⚠️ PRIVATE 强制本地禁云,数据不出设备;需先关闭 muse-cloud 同步",点"确认切换"后
+   > "当前激活"仍停在原人格。按这条做回归前先关掉云同步,否则会误判成"PRIVATE 坏了"。
 5. 断网验证:关闭模拟器网络(FVD Extended Control → Cellular off),确认消息仍可走本地档(OFFLINE 槽位)
 6. `checkAarIntegrity` / `checkJnaContractAlign` 随构建自动执行,绿为准

@@ -68,16 +68,29 @@ class ModelSettingsViewModel @Inject constructor(
 
     private val toastFlow = MutableStateFlow<String?>(null)
 
+    /**
+     * 下载预设。
+     *
+     * ⚠️ 2026-10 修正:此前这里挂的是 **Qwen2.5-1.5B(标注"默认")+ TinyLlama**,
+     * 而这两者早已不是生产选型 —— 端侧定版模型是 **Qwen3.5-0.8B Q4_K_M**
+     * (LocalModelManager.DEFAULT_MODEL_NAME)。用户点"下载推荐模型"拿到的是
+     * 一个被弃用的模型,下载完还会因为文件名不匹配默认名而落到兜底分支,
+     * 与 app 里的定版模型对不上。这是"陈旧默认模型名"缺陷在 UI 侧的另一半。
+     *
+     * 体积为 2026-10-23 对 hf-mirror 直链 HEAD 实测值(x-linked-size):
+     *   文本 532,517,120 B = 507.7 MiB
+     *   投影器 207,345,952 B = 197.7 MiB(与视觉实测记录里的 0.20GB 吻合)
+     */
     val presets = listOf(
         ModelPreset(
-            label = "Qwen2.5-1.5B(默认 · 中文强)",
-            url = "https://hf-mirror.com/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/main/qwen2.5-1.5b-instruct-q4_k_m.gguf",
-            note = "~1.1GB · llama.cpp v0.4.0 已验证",
+            label = "Qwen3.5-0.8B(默认 · 视觉兼容)",
+            url = "https://hf-mirror.com/unsloth/Qwen3.5-0.8B-GGUF/resolve/main/Qwen3.5-0.8B-Q4_K_M.gguf",
+            note = "508 MiB · 端侧定版模型;带视觉投影器,APK 内 41 题评测 75.6 分 / 831ms 每题",
         ),
         ModelPreset(
-            label = "TinyLlama-1.1B(轻量)",
-            url = "https://hf-mirror.com/TheBloke/TinyLlama-1.1B-Chat-v1.0-GGUF/resolve/main/tinyllama-1.1b-chat-v1.0.Q4_K_M.gguf",
-            note = "~0.67GB · 4GB+ RAM 设备",
+            label = "视觉投影器(配合上一条)",
+            url = "https://hf-mirror.com/lmstudio-community/Qwen3.5-0.8B-GGUF/resolve/main/mmproj-Qwen3.5-0.8B-BF16.gguf",
+            note = "198 MiB · 与主模型放同一目录即可自动配对;只吃图片,语音要用 ASR 包",
         ),
     )
 
@@ -111,7 +124,7 @@ class ModelSettingsViewModel @Inject constructor(
         toastFlow.value = "已清除 API Key,云端档已停用"
     }
 
-/** Sprint 58:应用内下载 GGUF(完成自动激活) */
+    /** Sprint 58:应用内下载 GGUF(完成自动激活) */
     fun startDownload(url: String) {
         if (url.isBlank()) {
             toastFlow.value = "✗ 请先填写模型 URL"
@@ -125,6 +138,36 @@ class ModelSettingsViewModel @Inject constructor(
                 }
                 .onFailure { toastFlow.value = "✗ 下载失败: ${it.message}" }
         }
+    }
+
+    /**
+     * 下载语音包(ASR 主模型 + 投影器)。
+     *
+     * 为什么单独一条通路而不用上面的通用 URL 下载:语音包的**本地文件名与上游
+     * 文件名不同**(上游 `Qwen3-ASR-0.6B-Q8_0.gguf`,本地 `qwen3-asr-06b-q8.gguf`),
+     * 通用下载按 URL 末段命名,下完了也判定为"未安装"。
+     * manager.downloadPack 按清单规范名落盘,装完即可被语音链路识别。
+     */
+    fun downloadAsrPack() {
+        val pack = com.muse.local.AsrModelCatalog.DEFAULT
+        viewModelScope.launch {
+            manager.downloadPack(pack)
+                .onSuccess {
+                    toastFlow.value = "✓ 已安装语音包 ${pack.displayName}(约 ${pack.approximateBytes / 1024 / 1024}MB,发语音消息时按需换入)"
+                    refreshAsrPackState()
+                }
+                .onFailure { toastFlow.value = "✗ 语音包下载失败: ${it.message}" }
+        }
+    }
+
+    private val _asrPackInstalled = MutableStateFlow(false)
+
+    /** 语音包是否已完整安装(主模型 + 投影器) */
+    val asrPackInstalled: StateFlow<Boolean> = _asrPackInstalled.asStateFlow()
+
+    /** 刷新语音包安装状态(进页面 / 下载完成后调用) */
+    fun refreshAsrPackState() {
+        _asrPackInstalled.value = manager.isPackInstalled(com.muse.local.AsrModelCatalog.DEFAULT)
     }
 
     private val _byoForm = MutableStateFlow(

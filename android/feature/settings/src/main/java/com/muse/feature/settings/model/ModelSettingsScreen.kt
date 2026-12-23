@@ -67,6 +67,9 @@ fun ModelSettingsScreen(
         }
     }
 
+    // 进页面时探测语音包是否已安装(决定按钮显示"下载语音包"还是"已安装")
+    LaunchedEffect(Unit) { viewModel.refreshAsrPackState() }
+
     val pickFile = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         uri?.let { viewModel.importFromUri(context, it) }
     }
@@ -94,6 +97,7 @@ fun ModelSettingsScreen(
             }
             item { LocalModelsSection(state, viewModel) { pickFile.launch(arrayOf("*/*")) } }
             item { DownloadSection(viewModel) }
+            item { AsrPackSection(viewModel) }
             item {
                 SectionHeader("云端模型(直连 BYO)", "设备直连厂商 · key 仅存本机 · 默认关闭")
             }
@@ -371,3 +375,80 @@ private fun DownloadSection(viewModel: ModelSettingsViewModel) {
 
 private fun presetNote(url: String, viewModel: ModelSettingsViewModel): String? =
     viewModel.presets.firstOrNull { it.url == url }?.note
+
+// ── 语音包(ASR)按需下载 ──────────────────────────────────────────────
+
+/**
+ * 语音包下载卡。
+ *
+ * 语音模型与聊天模型是两条独立的通路:聊天模型常驻(约 508 MiB),语音包
+ * **按需下载 + 单槽换入**(发语音时才换进来,转写完换回)。
+ *
+ * 走独立通路而不是复用上面的通用 URL 下载,是因为语音包的本地文件名与上游
+ * 文件名不同(上游 `Qwen3-ASR-0.6B-Q8_0.gguf` / `mmproj-Qwen3-ASR-0.6B-Q8_0.gguf`,
+ * 本地 `qwen3-asr-06b-q8.gguf` / `qwen3-asr-06b-mmproj.gguf`),通用下载按 URL
+ * 末段命名,下完了也判定"未安装"。
+ */
+@Composable
+private fun AsrPackSection(viewModel: ModelSettingsViewModel) {
+    val download by viewModel.downloadState.collectAsState()
+    val installed by viewModel.asrPackInstalled.collectAsState()
+    val pack = com.muse.local.AsrModelCatalog.DEFAULT
+    val running = download is LocalModelManager.DownloadState.Running
+
+    MuseSettingCard(title = "语音包(语音识别)", titleColor = MaterialTheme.colorScheme.secondary) {
+        Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
+            Text(
+                text = "${pack.displayName} · 约 ${pack.approximateBytes / 1024 / 1024}MB(主模型 + 投影器)",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(8.dp))
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                OutlinedButton(
+                    onClick = { viewModel.downloadAsrPack() },
+                    enabled = !running && !installed,
+                ) {
+                    Text(
+                        when {
+                            installed -> "已安装"
+                            running -> "下载中…"
+                            else -> "下载语音包"
+                        }
+                    )
+                }
+                if (running) {
+                    OutlinedButton(onClick = { viewModel.cancelDownload() }) {
+                        Text("取消", color = MaterialTheme.colorScheme.error)
+                    }
+                }
+                when (val d = download) {
+                    is LocalModelManager.DownloadState.Running -> Text(
+                        text = "${(d.progress * 100).toInt()}%  ${d.downloadedBytes / 1_000_000}MB" +
+                            (if (d.totalBytes > 0) " / ${d.totalBytes / 1_000_000}MB" else ""),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                    is LocalModelManager.DownloadState.Failed -> Text(
+                        text = "✗ ${d.message}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                    is LocalModelManager.DownloadState.Done -> {}
+                    LocalModelManager.DownloadState.Idle -> {}
+                }
+            }
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = "语音在设备本地转写,音频不出设备。安装后发语音消息时按需换入" +
+                    "(实测换入换出约 4.6 秒),不影响聊天模型常驻。",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}

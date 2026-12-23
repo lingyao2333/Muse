@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  SPDX-License-Identifier: Apache-2.0
+  Copyright (c) 2026 Muse (灵犀) Project
+
+  core:local 仪器测试清单。
+
+  为什么要这个文件:core:local 模块原本**没有**任何 AndroidManifest.xml,
+  于是它的 androidTest APK 也没有 INTERNET 权限 —— DownloadPackInstrumentedTest
+  连 mock 服务器的 /health 都探不到,直接走"服务器不在 → 跳过"分支,
+  测试恒绿、什么都没验(2026-10 首次运行时踩到)。
+
+  这里只给测试 APK 加联网权限,不影响主 APK 的权限面。
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <uses-permission android:name="android.permission.INTERNET" />
+
+    <!--
+      mock 服务器走的是明文 HTTP(宿主机回环)。
+      targetSdk 28+ 默认禁止明文,不加这条时 HttpURLConnection 会被
+      NetworkSecurityPolicy 拦掉("CLEARTEXT communication ... not permitted"),
+      于是探测全部失败 → 测试走"跳过"分支 → 恒绿却什么都没验(2026-10 实踩)。
+      只作用于测试 APK;生产下载走 https,不受影响。
+    -->
+    <application android:usesCleartextTraffic="true" />
+
+</manifest>

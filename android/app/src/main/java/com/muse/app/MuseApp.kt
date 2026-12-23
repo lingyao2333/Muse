@@ -150,7 +150,8 @@ class MuseApp : Application() {
                     Log.w(
                         TAG,
                         "⚠ No usable GGUF model in ${filesDir.absolutePath}/models/ — push one, e.g.:\n" +
-                            "  adb push qwen2.5-1.5b-instruct-q4_k_m.gguf ${filesDir.absolutePath}/models/  # ~1.1GB Q4_K_M 中英双语(Sprint 49 默认;从 hf-mirror.com/Qwen/Qwen2.5-1.5B-Instruct-GGUF 下载)\n" +
+                            "  adb push qwen35-0.8b-q4_k_m.gguf ${filesDir.absolutePath}/models/  # ~497MiB Q4_K_M(2026-10 定版默认模型)\n" +
+                            "  adb push qwen35-0.8b-mmproj.gguf ${filesDir.absolutePath}/models/  # ~200MB 视觉投影器(可选;与主模型同目录按命名约定自动配对)\n" +
                             "(也可在 Settings → AI 模型 管理页导入/下载)"
                     )
                 }

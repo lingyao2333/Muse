@@ -74,10 +74,18 @@ object AsrModelCatalog {
     /**
      * Qwen3-ASR-0.6B(Q8_0)
      *
-     * `modelUrl` 留空:这个构建不内置下载地址。下载入口有两条:
-     *  - 开发者/测试:adb push 到 /data/local/tmp 再由设置页导入
-     *  - 线上:把 hf-mirror.com 的地址填进来即可(downloadFromUrl 现成可用,
-     *    带进度、取消、GGUF magic 校验与 .part 临时文件)
+     * 下载地址(2026-10-23 实测可达,且 x-linked-size 与设备上实际使用的 fixture
+     * **逐字节吻合**,可确认就是当初验证通过的那一对文件):
+     *  - 主模型 804,749,248 B  ←→ /data/local/tmp/asr_model.gguf
+     *  - 投影器 214,392,480 B  ←→ /data/local/tmp/asr_mmproj.gguf
+     *
+     * ⚠️ **本地文件名与上游文件名不同,这是有意为之**:
+     * 上游发的是 `Qwen3-ASR-0.6B-Q8_0.gguf` / `mmproj-Qwen3-ASR-0.6B-Q8_0.gguf`,
+     * 本清单用的是 `qwen3-asr-06b-q8.gguf` / `qwen3-asr-06b-mmproj.gguf`。
+     * 原因见文件头:投影器靠"与主模型同族命名"约定配对,去掉量化后缀才对得上。
+     * 所以**下载必须按清单里的名字落盘**,不能直接用 URL 末段 ——
+     * `downloadFromUrl` 恰好是按 URL 末段命名的,于是"下完了却判定未安装",
+     * 语音链路永远起不来。现由 LocalModelManager.downloadPack 按清单名落盘。
      *
      * HF 直连在当前网络下超时,要走 hf-mirror.com。
      */
@@ -87,8 +95,8 @@ object AsrModelCatalog {
         modelFileName = "qwen3-asr-06b-q8.gguf",
         projectorFileName = "qwen3-asr-06b-mmproj.gguf",
         approximateBytes = 972L * 1024 * 1024,
-        modelUrl = null,
-        projectorUrl = null,
+        modelUrl = "https://hf-mirror.com/unslothai/Qwen3-ASR-0.6B-GGUF/resolve/main/Qwen3-ASR-0.6B-Q8_0.gguf",
+        projectorUrl = "https://hf-mirror.com/unslothai/Qwen3-ASR-0.6B-GGUF/resolve/main/mmproj-Qwen3-ASR-0.6B-Q8_0.gguf",
     )
 
     /** 当前默认推荐的语音包 */

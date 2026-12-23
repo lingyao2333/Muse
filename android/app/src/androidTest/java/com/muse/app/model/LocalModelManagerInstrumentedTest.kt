@@ -91,13 +91,13 @@ class LocalModelManagerInstrumentedTest {
     /** 测试 2:resolveModelPath 4 优先级 */
     @Test
     fun resolveModelPath_priority_selected_then_default_then_largest() = runBlocking {
-        sparseFile("qwen2.5-1.5b-instruct-q4_k_m.gguf", 120_000_000)
+        sparseFile("qwen35-0.8b-q4_k_m.gguf", 120_000_000)
         sparseFile("tiny.gguf", 110_000_000)
         sparseFile("huge.gguf", 300_000_000)
 
         assertEquals(
             "no selection → default name",
-            File(localModelManager.modelsDir, "qwen2.5-1.5b-instruct-q4_k_m.gguf").absolutePath,
+            File(localModelManager.modelsDir, "qwen35-0.8b-q4_k_m.gguf").absolutePath,
             localModelManager.resolveModelPath(),
         )
 
@@ -111,11 +111,11 @@ class LocalModelManagerInstrumentedTest {
         localModelManager.setSelectedModel("nonexistent.gguf")
         assertEquals(
             "selected missing → fallback to default",
-            File(localModelManager.modelsDir, "qwen2.5-1.5b-instruct-q4_k_m.gguf").absolutePath,
+            File(localModelManager.modelsDir, "qwen35-0.8b-q4_k_m.gguf").absolutePath,
             localModelManager.resolveModelPath(),
         )
 
-        File(localModelManager.modelsDir, "qwen2.5-1.5b-instruct-q4_k_m.gguf").delete()
+        File(localModelManager.modelsDir, "qwen35-0.8b-q4_k_m.gguf").delete()
         File(localModelManager.modelsDir, "huge.gguf").delete()
         localModelManager.setSelectedModel("nonexistent.gguf")
         assertEquals(
@@ -145,5 +145,51 @@ class LocalModelManagerInstrumentedTest {
         assertFalse("file must be gone", f.exists())
         val sel = localModelManager.selectedModelName.first()
         assertNull("selection cleared after deleting the selected model", sel)
+    }
+
+    /**
+     * 测试 5:投影器与语音包文件不得出现在聊天模型列表里,
+     * 也不得被 resolveModelPath 选中。
+     *
+     * 背景(2026-10 修):此前只排除了 ASR 包,聊天侧的 mmproj 投影器
+     * (约 200MB,大于 100MB 阈值)会:
+     *  - 出现在设置页"可选聊天模型"列表里,用户误选 → 聊天直接加载失败;
+     *  - 在"取最大 gguf"兜底分支里被选中。
+     * 随包内置视觉投影器后这两个隐患从"理论"变成"必然",故加此回归。
+     */
+    @Test
+    fun projector_and_asr_files_are_not_chat_models() = runBlocking {
+        sparseFile("qwen35-0.8b-q4_k_m.gguf", 532_000_000)
+        sparseFile("qwen35-0.8b-mmproj.gguf", 205_000_000)
+        sparseFile("qwen3-asr-06b-q8.gguf", 804_000_000)
+        sparseFile("qwen3-asr-06b-mmproj.gguf", 209_000_000)
+
+        val listed = localModelManager.listModels().map { it.name }
+        assertEquals("only the real chat model is listed", listOf("qwen35-0.8b-q4_k_m.gguf"), listed)
+
+        assertEquals(
+            "projector / ASR must never be picked as the chat model",
+            File(localModelManager.modelsDir, "qwen35-0.8b-q4_k_m.gguf").absolutePath,
+            localModelManager.resolveModelPath(),
+        )
+    }
+
+    /**
+     * 测试 6:默认模型按归一化前缀识别,容忍量化后缀写法差异。
+     *
+     * 同一个 0.8B 实测出现过 q4_k_m / q4km / q3ks / 无后缀等文件名,
+     * 以及 qwen3.5 的点号写法,都应该被认成默认模型,
+     * 否则会掉到"取最大 gguf"的兜底分支上(那正是本次修复要消除的隐患)。
+     */
+    @Test
+    fun default_model_matched_by_normalized_prefix() = runBlocking {
+        sparseFile("qwen35-0.8b-q4km.gguf", 300_000_000)
+        sparseFile("other-model.gguf", 500_000_000)
+
+        assertEquals(
+            "default 0.8B wins over a larger non-default model",
+            File(localModelManager.modelsDir, "qwen35-0.8b-q4km.gguf").absolutePath,
+            localModelManager.resolveModelPath(),
+        )
     }
 }

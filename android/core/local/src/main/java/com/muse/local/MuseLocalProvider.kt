@@ -418,21 +418,17 @@ class MuseLocalProvider @Inject constructor(
     /**
      * 装载投影器。
      *
-     * 默认按 `<模型名去扩展名>-mmproj.gguf` 约定找;但 Qwen3-ASR 实际发布的是
-     * `qwen3-asr-0.6b-q8_0.gguf` + `qwen3-asr-0.6b-mmproj.gguf` —— 去掉量化后缀
-     * 才对得上。靠字符串约定猜早晚出错,所以 [explicitProjectorName] 让调用方
-     * (即 AsrModelCatalog)显式声明。
+     * 查找顺序见顶层函数 [resolveProjectorFile]。
      */
     private fun loadSiblingProjector(modelPath: String, explicitProjectorName: String? = null) {
         try {
             val f = java.io.File(modelPath)
-            val projName = explicitProjectorName ?: "${f.nameWithoutExtension}-mmproj.gguf"
-            val proj = java.io.File(f.parentFile, projName)
-            if (proj.isFile && proj.length() > 1024) {
+            val proj = resolveProjectorFile(f, explicitProjectorName)
+            if (proj != null) {
                 val r = llama.loadProjector(proj.absolutePath)
                 Log.i(TAG, "投影器 ${proj.name} 装载=$r")
             } else {
-                Log.i(TAG, "未找到投影器(${proj.name}),按纯文本模型处理")
+                Log.i(TAG, "未找到投影器(${f.nameWithoutExtension}),按纯文本模型处理")
             }
         } catch (e: Exception) {
             Log.w(TAG, "投影器装载异常,忽略: ${e.message}")
@@ -459,12 +455,15 @@ class MuseLocalProvider @Inject constructor(
         _loadedState.value = false
     }
 
-    /** 找回聊天模型配对的投影器文件名,供换回时精确恢复 */
+    /**
+     * 找回聊天模型配对的投影器文件名,供换回时精确恢复。
+     *
+     * 与 [resolveProjectorFile] 同一套规则 —— ASR 换出后要能把视觉投影器装回去,
+     * 若这里只认 `<stem>-mmproj.gguf`,按 URL 下载来的 `mmproj-<model>.gguf`
+     * 就会在换回时丢掉,表现为"第一次能看图,发一次语音之后再也看不到图"。
+     */
     private fun projectorNameFor(modelPath: String): String? =
-        java.io.File(modelPath).let { f ->
-            java.io.File(f.parentFile, "${f.nameWithoutExtension}-mmproj.gguf")
-                .takeIf { it.isFile }?.name
-        }
+        resolveProjectorFile(java.io.File(modelPath), explicitProjectorName = null)?.name
 
     private suspend fun restoreChatModel(chatPath: String, projectorName: String?): Boolean {
         // ⚠️ 必须先卸载再加载:nativeLoadModel 开头是 `if (g_model) return -2`。
@@ -557,4 +556,47 @@ class MuseLocalProvider @Inject constructor(
     }
 
     fun defaultModelPath(): String = "${context.filesDir.absolutePath}/models/${LocalModelManager.DEFAULT_MODEL_NAME}"
+}
+
+/**
+ * 解析某个主模型该配哪个投影器文件;找不到返回 null。
+ *
+ * 查找顺序:
+ *  ① [explicitProjectorName] 显式指定 —— ASR 包走这条。它发布名是
+ *     `qwen3-asr-0.6b-q8_0.gguf` + `qwen3-asr-0.6b-mmproj.gguf`,
+ *     去掉量化后缀才对得上,靠字符串约定猜早晚出错,所以由 AsrModelCatalog 声明。
+ *  ② 本地约定 `<模型名去扩展名>-mmproj.gguf`。
+ *  ③ 兜底:同目录里**唯一一个**非语音包的 mmproj 文件。
+ *
+ * ③ 是为"按 URL 下载投影器"准备的:上游发布名并不统一 —— lmstudio-community /
+ * bartowski 发的是 `mmproj-<model>.gguf`(实测 197.7MiB 那个就是),而按 URL 下载后
+ * 文件名由 URL 末段决定,拿不到 `<stem>-mmproj.gguf`。只在"恰好一个候选"时才用,
+ * 避免和语音包投影器配错(两个候选时宁可不配,退化成纯文本模型)。
+ *
+ * 放在顶层且为 internal:纯文件规则,不碰 Android/llama,便于 JVM 单测直接覆盖
+ * (见 ProjectorPairingTest)。
+ */
+internal fun resolveProjectorFile(
+    modelFile: java.io.File,
+    explicitProjectorName: String?,
+): java.io.File? {
+    val dir = modelFile.parentFile ?: return null
+    fun usable(f: java.io.File): java.io.File? =
+        f.takeIf { it.isFile && it.length() > 1024 }
+
+    // ① 显式指定(ASR 包)
+    if (explicitProjectorName != null) {
+        return usable(java.io.File(dir, explicitProjectorName))
+    }
+    // ② 本地命名约定
+    usable(java.io.File(dir, "${modelFile.nameWithoutExtension}-mmproj.gguf"))
+        ?.let { return it }
+    // ③ 同目录唯一一个非语音包的投影器
+    val asrProjectors = AsrModelCatalog.list().mapNotNull { it.projectorFileName }.toSet()
+    val candidates = dir.listFiles { f ->
+        f.isFile && f.length() > 1024 &&
+            f.name.contains("mmproj", ignoreCase = true) &&
+            f.name !in asrProjectors
+    }
+    return candidates?.singleOrNull()
 }
