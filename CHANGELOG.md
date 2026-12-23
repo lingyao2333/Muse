@@ -16,9 +16,12 @@
 - **B1 插件验签公钥**:生成正式 ed25519 密钥对,公钥 pin 到 `HostApiModule`(`17b223eb…823e`);私钥存 gitignored `secrets/`;新增 `android/scripts/PluginSigning.java`(keygen/sign)。
 - **B2 联系人分析**:按 owner 2026-12-23 决定暂不使用云端模型,保持手动填写模式(云端实现未保留)。
 
-**记忆模块 4.2**
-- 统一 `persona_id` 口径:`MuseMemoryBackend.parsePersonaId` 输出 `persona-<TYPE>`,与 `Persona.id` / `FastPathBackend.personaKey` 一致。
-- 重启恢复上次活跃人格:`PersonaEngine` 持久化 `muse_active_persona`(SharedPreferences),新增恢复单测。
+**记忆模块 4.1 / 4.2**
+- 4.1 检索:`MemoryRepository.searchRelevant` 按词重叠 + 有效显著度(decay 衰减)+ 反投毒(过滤 TAINTED)/过期 + riskScore 排序;`FastPathBackend` 与 `MuseMemoryBackend` 接入。
+- 4.1 写入:`storeConversationTurn` 近 50 条去重 + 事实/偏好类显著度提升 + 每人格 200 条裁剪;`reviewNotes` 透传修复。
+- 4.1 UI:新增 `MemoryManagementScreen`/`MemoryManagementViewModel`(列表/搜索/编辑/删除/清空),设置页「记忆数」行可进入。
+- 4.2:`MemoryScope` 实现 WORK/LIFE 共享 MASTER 记忆、PRIVATE 仅自身;`PersonaProfileStore` 加密存人格画像(风格/偏好/边界)并注入 prompt;设置页记忆管理可编辑画像。
+- 此前已修:统一 `persona_id` 为 `persona-<TYPE>`;`PersonaEngine` 重启恢复上次活跃人格。
 
 **验证**:`:app:assembleDebug` + `testDebugUnitTest` 通过;`:core:memory` / `:core:persona` / `:core:inference` / `:feature:settings` 单测通过;插件签名工具用临时 manifest 实测通过。
 

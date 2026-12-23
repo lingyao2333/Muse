@@ -19,6 +19,7 @@
 
 package com.muse.inference
 
+import com.muse.memory.repo.PersonaProfile
 import com.muse.protocol.MemoryItem
 import com.muse.protocol.PersonaType
 
@@ -56,6 +57,7 @@ internal object MemoryPromptAssembly {
         userInput: String,
         memoryContext: List<MemoryItem>,
         format: MemoryInjectionFormat = MemoryInjectionFormat.DIALOGUE,
+        personaProfile: PersonaProfile? = null,
     ): String = buildString {
         // 1. 法规合规硬规则(不可变)
         appendLine("# 灵犀 Muse · 你的 AI 第二大脑")
@@ -73,6 +75,12 @@ internal object MemoryPromptAssembly {
         // 2. 角色
         appendLine("## 角色")
         appendLine("Persona: ${personaType.name}")
+        if (personaProfile != null && personaProfile.hasContent()) {
+            appendLine("## 人格画像")
+            if (personaProfile.style.isNotBlank()) appendLine("- 风格: ${personaProfile.style}")
+            if (personaProfile.preferences.isNotBlank()) appendLine("- 偏好: ${personaProfile.preferences}")
+            if (personaProfile.boundaries.isNotBlank()) appendLine("- 边界: ${personaProfile.boundaries}")
+        }
         appendLine()
 
         // 3. 记忆上下文

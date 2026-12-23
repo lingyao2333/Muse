@@ -86,7 +86,7 @@ override suspend fun storeEntry(entry: MemoryEntry): StoreResult {
                 linksJson = linksJson,
                 entitiesJson = entitiesJson,
                 reviewedBy = entry.reviewedBy,
-                // reviewNotes 通过 MemoryRepository 暂未暴露;留 TODO:扩展 store() 加这个参数
+                reviewNotes = entry.reviewNotes,
             )
             StoreResult.ok(entry.id)
         } catch (e: IllegalArgumentException) {
@@ -104,16 +104,17 @@ override suspend fun storeEntry(entry: MemoryEntry): StoreResult {
     }
 
     override suspend fun retrieveByQuery(query: MemoryQuery): List<MemoryEntry> {
-        // Muse 现有实现:getTopBySalience 不支持向量/图/BM25 融合,只按 salience 排序
-        // 短期 fix:按 namespace 前缀过滤 + salience 排序
+        // 2026-12-23(记忆 4.1):改用相关性检索(词重叠 + 有效显著度 + 反投毒/衰减过滤),
+        // queryText 为空时退化为有效显著度排序。
         val personaId = parsePersonaId(query.namespaceFilter ?: "persona:MASTER:")
         val minSalience = query.minScore.coerceIn(0f, 1f)
         val limit = query.topK.coerceAtLeast(1)
 
-        val items = memoryRepository.getTopBySalience(
-            personaId = personaId,
-            minSalience = minSalience,
+        val items = memoryRepository.searchRelevant(
+            personaIds = listOf(personaId),
+            query = query.queryText,
             limit = limit,
+            minSalience = minSalience,
         )
 
         return items.mapNotNull { item -> try {

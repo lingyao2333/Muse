@@ -27,6 +27,9 @@ package com.muse.inference
 
 import com.muse.local.MuseLocalProvider
 import com.muse.memory.repo.MemoryRepository
+import com.muse.memory.repo.MemoryScope
+import com.muse.memory.repo.PersonaProfile
+import com.muse.memory.repo.PersonaProfileStore
 import com.muse.protocol.HybridResponse
 import com.muse.protocol.MemoryItem
 import com.muse.protocol.PersonaType
@@ -42,6 +45,7 @@ import kotlinx.coroutines.withContext
 @Singleton
 class FastPathBackend @Inject constructor(
     private val memoryRepository: MemoryRepository,
+    private val personaProfileStore: PersonaProfileStore,
     private val museHybridDispatcher: MuseHybridDispatcher,
     private val sensitiveGate: SensitiveTextGate,
     private val localProvider: MuseLocalProvider,
@@ -108,16 +112,20 @@ class FastPathBackend @Inject constructor(
         // Workaround grep 锚点: `GAP-3` 出现于此。
         // 语音先转写 —— 敏感门禁与 prompt 组装都必须在拿到真实文本之后
         val req = resolveVoice(request)
+        // 记忆 4.1/4.2:按查询相关性检索(词重叠 + 有效显著度 + 反投毒/衰减过滤),
+        // WORK/LIFE 额外读取 MASTER 共享记忆,PRIVATE 仅自身命名空间。
         val memoryContext = withContext(Dispatchers.IO) {
-            memoryRepository.getTopBySalience(
-                personaId = personaKey(req.personaType),
-                minSalience = 0.3f,
+            memoryRepository.searchRelevant(
+                personaIds = MemoryScope.readPersonaIds(req.personaType),
+                query = req.input,
                 limit = 5,
+                minSalience = 0.3f,
             )
         }
+        val profile = withContext(Dispatchers.IO) { personaProfileStore.load(req.personaType) }
 
-        // 2. 拼 prompt(含法规硬规则 + 用户上下文 + 记忆)
-        val prompt = buildPrompt(req, memoryContext)
+        // 2. 拼 prompt(含法规硬规则 + 人格画像 + 用户上下文 + 记忆)
+        val prompt = buildPrompt(req, memoryContext, profile)
 
         // 3. 调 MuseHybridDispatcher(短期 Muse 端;长期 = 鸿元 SDK)
         // mode 决策(2026-09-29 云端档以基座直连 BYO 语义回归):
@@ -154,18 +162,16 @@ class FastPathBackend @Inject constructor(
         val content: String = (dispatchResult as HybridResponse.Success).output
         val responseSource: String = (dispatchResult as HybridResponse.Success).source
 
-        // 4. 短期:Muse 端自动写入对话记忆(等鸿元 GAP-2 MemoryStoreEntry C-ABI 上线后删除)
-        val memoryKey = "persona:${request.personaType.name}:user.message.${System.currentTimeMillis()}"
-        withContext(Dispatchers.IO) {
+        // 4. 写入对话记忆(记忆 4.1:去重 + 启发式显著度 + 条数受控)
+        val memoryKey = withContext(Dispatchers.IO) {
             runCatching {
-                memoryRepository.store(
+                memoryRepository.storeConversationTurn(
                     personaId = personaKey(request.personaType),
-                    key = memoryKey,
-                    value = "${request.input} → $content",
-                    salience = 0.5f,
-                    provenance = "fast_path",
+                    personaTypeName = request.personaType.name,
+                    userInput = request.input,
+                    assistantOutput = content,
                 )
-            }
+            }.getOrNull()
         }
 
         return InferenceResponse(
@@ -173,7 +179,7 @@ class FastPathBackend @Inject constructor(
             content = content,
             tokensUsed = estimateTokens(prompt) + estimateTokens(content),
             inferenceTimeMs = System.currentTimeMillis() - start,
-            memoryKeysWritten = listOf(memoryKey),
+            memoryKeysWritten = listOfNotNull(memoryKey),
             source = responseSource,  // "local" / "cache" / "remote" / "hybrid"
         )
     }
@@ -188,13 +194,15 @@ class FastPathBackend @Inject constructor(
         // 与 infer 相同的记忆取回 + prompt 组装(GAP-3 Workaround 锚点同款)
         val req = resolveVoice(request)
         val memoryContext = withContext(Dispatchers.IO) {
-            memoryRepository.getTopBySalience(
-                personaId = personaKey(req.personaType),
-                minSalience = 0.3f,
+            memoryRepository.searchRelevant(
+                personaIds = MemoryScope.readPersonaIds(req.personaType),
+                query = req.input,
                 limit = 5,
+                minSalience = 0.3f,
             )
         }
-        val prompt = buildPrompt(req, memoryContext)
+        val profile = withContext(Dispatchers.IO) { personaProfileStore.load(req.personaType) }
+        val prompt = buildPrompt(req, memoryContext, profile)
         val mode = decideMode(req, prompt)
         val hybridRequest = HybridRequest(
             prefix = "muse:fastpath",
@@ -215,25 +223,23 @@ class FastPathBackend @Inject constructor(
                 is StreamUpdate.Delta -> emit(ev)
                 is StreamUpdate.Completed -> {
                     val content = ev.response.content
-                    // 记忆回写(与 infer 同款,Sprint 51 对话语义)
-                    val memoryKey = "persona:${request.personaType.name}:user.message.${System.currentTimeMillis()}"
-                    withContext(Dispatchers.IO) {
+                    // 记忆回写(与 infer 同款,记忆 4.1 去重/显著度/条数受控)
+                    val memoryKey = withContext(Dispatchers.IO) {
                         runCatching {
-                            memoryRepository.store(
+                            memoryRepository.storeConversationTurn(
                                 personaId = personaKey(request.personaType),
-                                key = memoryKey,
-                                value = "${request.input} → $content",
-                                salience = 0.5f,
-                                provenance = "fast_path",
+                                personaTypeName = request.personaType.name,
+                                userInput = request.input,
+                                assistantOutput = content,
                             )
-                        }
+                        }.getOrNull()
                     }
                     emit(StreamUpdate.Completed(InferenceResponse(
                         path = path,
                         content = content,
                         tokensUsed = estimateTokens(prompt) + estimateTokens(content),
                         inferenceTimeMs = System.currentTimeMillis() - start,
-                        memoryKeysWritten = listOf(memoryKey),
+                        memoryKeysWritten = listOfNotNull(memoryKey),
                         source = ev.response.source,
                     )))
                 }
@@ -258,10 +264,12 @@ class FastPathBackend @Inject constructor(
     private fun buildPrompt(
         request: InferenceRequest,
         memoryContext: List<MemoryItem>,
+        personaProfile: PersonaProfile? = null,
     ): String = MemoryPromptAssembly.build(
         personaType = request.personaType,
         userInput = request.input,
         memoryContext = memoryContext,
+        personaProfile = personaProfile,
     )
 
     private fun personaKey(type: PersonaType): String = "persona-${type.name}"

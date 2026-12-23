@@ -154,7 +154,7 @@ class MuseMemoryBackendTest {
 
     @Test
     fun `retrieveByQuery parses MemoryItem back to 25-field entry`() = runTest {
-        coEvery { repo.getTopBySalience(any(), any(), any()) } returns listOf(
+        coEvery { repo.searchRelevant(any(), any(), any(), any(), any(), any()) } returns listOf(
             MemoryItem(
                 key = "persona:MASTER:user.profile",
                 value = "alice",
@@ -175,7 +175,7 @@ class MuseMemoryBackendTest {
 
     @Test
     fun `retrieveByQuery limits to topK`() = runTest {
-        coEvery { repo.getTopBySalience(any(), any(), any()) } returns (1..10).map {
+        coEvery { repo.searchRelevant(any(), any(), any(), any(), any(), any()) } returns (1..10).map {
             MemoryItem(
                 key = "persona:MASTER:k$it",
                 value = "v$it",
@@ -190,7 +190,7 @@ class MuseMemoryBackendTest {
 
     @Test
     fun `retrieveByQuery returns empty list when repository returns empty`() = runTest {
-        coEvery { repo.getTopBySalience(any(), any(), any()) } returns emptyList()
+        coEvery { repo.searchRelevant(any(), any(), any(), any(), any(), any()) } returns emptyList()
         val results = backend.retrieveByQuery(MemoryQuery(queryText = "x", topK = 5))
         assertTrue(results.isEmpty())
     }
@@ -470,7 +470,7 @@ class MuseMemoryBackendTest {
 
     @Test
     fun `GAP-7 itemToEntry parses linksJson and entitiesJson back to List`() = runTest {
-        coEvery { repo.getTopBySalience(any(), any(), any()) } returns listOf(
+        coEvery { repo.searchRelevant(any(), any(), any(), any(), any(), any()) } returns listOf(
             com.muse.protocol.MemoryItem(
                 key = "persona:MASTER:user.x",
                 value = "x",
@@ -507,7 +507,7 @@ class MuseMemoryBackendTest {
     @Test
     fun `GAP-7 itemToEntry handles malformed JSON gracefully`() = runTest {
         // 注:MemoryItem.init 校验 trustStatus/decay,这里用合法值但后端 JSON 字段坏掉
-        coEvery { repo.getTopBySalience(any(), any(), any()) } returns listOf(
+        coEvery { repo.searchRelevant(any(), any(), any(), any(), any(), any()) } returns listOf(
             com.muse.protocol.MemoryItem(
                 key = "persona:MASTER:user.x",
                 value = "x",

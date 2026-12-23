@@ -52,6 +52,7 @@ class MemoryRepository @Inject constructor(
         reviewedBy: String? = null,
         reviewNotes: String? = null,
     ) {
+        // 注意:reviewNotes 已在参数中声明(历史版本遗漏透传,2026-12-23 修复)
         validateKey(key)
         require(salience in 0.0f..1.0f) { "salience must be in [0, 1], got $salience" }
         require(decay in 0.0f..1.0f) { "decay must be in [0, 1], got $decay" }
@@ -81,6 +82,127 @@ class MemoryRepository @Inject constructor(
                 reviewNotes = reviewNotes,
             )
         )
+    }
+
+    // ============================================================
+    // 记忆 4.1 / 4.2:相关性检索 + 写入提炼(2026-12-23)
+    // ============================================================
+
+    /** 按人格作用域列出最近记忆(解密) */
+    suspend fun listByPersonas(personaIds: List<String>, limit: Int = 500): List<MemoryItem> =
+        if (personaIds.isEmpty()) emptyList()
+        else memoryDao.listByPersonas(personaIds, limit).map { it.toDomain() }
+
+    /**
+     * 相关性检索(替代纯 salience top-N):
+     *   - 过滤 TAINTED(反投毒)与过期(validTime)
+     *   - 有效显著度 = salience × (1 - decay × 龄期因子),龄期 ≥30 天按 30 天封顶
+     *   - 排序分 = 有效显著度 + 查询词重叠×2 - riskScore×0.5
+     *   - query 为空时退化为按有效显著度排序
+     */
+    suspend fun searchRelevant(
+        personaIds: List<String>,
+        query: String,
+        limit: Int = 5,
+        minSalience: Float = 0.3f,
+        now: Long = System.currentTimeMillis(),
+        maxCandidates: Int = 500,
+    ): List<MemoryItem> {
+        if (personaIds.isEmpty()) return emptyList()
+        val candidates = memoryDao.listByPersonas(personaIds, maxCandidates).map { it.toDomain() }
+        val qTokens = tokenize(query)
+        return candidates
+            .filter { it.trustStatus != "TAINTED" }
+            .filter { it.validTime == null || (it.validTime ?: 0L) >= now }
+            .map { item -> item to score(item, qTokens, now) }
+            .filter { (item, _) -> effectiveSalience(item, now) >= minSalience }
+            .sortedWith(
+                compareByDescending<Pair<MemoryItem, Float>> { it.second }
+                    .thenByDescending { it.first.transactionTime }
+            )
+            .take(limit)
+            .map { it.first }
+    }
+
+    /**
+     * 对话记忆写入(记忆 4.1 写入提炼):
+     *   - 近 50 条内同内容去重
+     *   - 启发式显著度(事实/偏好类 0.75,极短 0.4,其余 0.5)
+     *   - 每个作用域只保留最近 maxEntries 条对话记忆,超出按入库时间淘汰
+     * @return 新写入的 key;去重跳过时返回 null
+     */
+    suspend fun storeConversationTurn(
+        personaId: String,
+        personaTypeName: String,
+        userInput: String,
+        assistantOutput: String,
+        maxEntries: Int = 200,
+    ): String? {
+        val value = "$userInput → $assistantOutput"
+        val recent = memoryDao.listByPersona(personaId, 50).map { it.toDomain() }
+        if (recent.any { it.value == value }) return null
+
+        val prefix = "persona:$personaTypeName:user.message."
+        val key = "$prefix${System.currentTimeMillis()}"
+        store(
+            personaId = personaId,
+            key = key,
+            value = value,
+            salience = heuristicSalience(userInput),
+            provenance = "fast_path",
+        )
+
+        // 条数受控:淘汰最旧的对话记忆
+        val all = memoryDao.listByPersona(personaId, 1000).map { it.toDomain() }
+        val conv = all.filter { it.key.startsWith(prefix) }.sortedBy { it.transactionTime }
+        val excess = conv.size - maxEntries
+        if (excess > 0) {
+            conv.take(excess).forEach { memoryDao.deleteByKey(personaId, it.key) }
+        }
+        return key
+    }
+
+    private fun score(item: MemoryItem, qTokens: Set<String>, now: Long): Float {
+        val eff = effectiveSalience(item, now)
+        val overlap = if (qTokens.isEmpty()) 0f else {
+            val tokens = tokenize(item.value + " " + item.key)
+            if (tokens.isEmpty()) 0f else qTokens.count { it in tokens }.toFloat() / qTokens.size
+        }
+        return eff + overlap * 2.0f - (item.riskScore ?: 0f) * 0.5f
+    }
+
+    private fun effectiveSalience(item: MemoryItem, now: Long): Float {
+        if (item.decay <= 0f) return item.salience
+        val ageDays = ((now - item.transactionTime).coerceAtLeast(0L)) / 86_400_000f
+        val factor = (1f - item.decay * (ageDays / 30f).coerceIn(0f, 1f)).coerceIn(0f, 1f)
+        return item.salience * factor
+    }
+
+    private fun heuristicSalience(input: String): Float {
+        val t = input.lowercase()
+        val factMarkers = listOf(
+            "我叫", "我的", "我喜欢", "我偏好", "我讨厌", "记住", "生日", "住在", "电话", "邮箱", "账号",
+            "prefer", "my name", "remember", "i like", "i am",
+        )
+        return when {
+            factMarkers.any { t.contains(it) } -> 0.75f
+            input.length < 6 -> 0.4f
+            else -> 0.5f
+        }
+    }
+
+    private fun tokenize(text: String): Set<String> {
+        if (text.isBlank()) return emptySet()
+        val out = mutableSetOf<String>()
+        Regex("[A-Za-z0-9_]+").findAll(text.lowercase()).forEach { m ->
+            if (m.value.length >= 2) out += m.value
+        }
+        Regex("[\\u4e00-\\u9fff]+").findAll(text).forEach { m ->
+            val run = m.value
+            if (run.length == 1) out += run
+            else for (i in 0 until run.length - 1) out += run.substring(i, i + 2)
+        }
+        return out
     }
 
     /**

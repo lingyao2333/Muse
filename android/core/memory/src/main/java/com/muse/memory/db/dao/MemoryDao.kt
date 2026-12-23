@@ -48,6 +48,18 @@ interface MemoryDao {
     @Query("SELECT * FROM memory_items WHERE persona_id = :personaId AND memory_key = :key LIMIT 1")
     suspend fun getByKey(personaId: String, key: String): MemoryItemEntity?
 
+    /**
+     * 2026-12-23(记忆 4.1):按人格列出最近记忆(用于相关性检索候选 / 对话去重 / 裁剪)
+     */
+    @Query("SELECT * FROM memory_items WHERE persona_id = :personaId ORDER BY transaction_time DESC LIMIT :limit")
+    suspend fun listByPersona(personaId: String, limit: Int): List<MemoryItemEntity>
+
+    /**
+     * 2026-12-23(记忆 4.2):跨人格读取候选(主子人格共享 / 子人格隔离由调用方决定 personaIds)
+     */
+    @Query("SELECT * FROM memory_items WHERE persona_id IN (:personaIds) ORDER BY transaction_time DESC LIMIT :limit")
+    suspend fun listByPersonas(personaIds: List<String>, limit: Int): List<MemoryItemEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(item: MemoryItemEntity)
 

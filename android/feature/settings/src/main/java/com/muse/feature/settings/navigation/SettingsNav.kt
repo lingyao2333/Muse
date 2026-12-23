@@ -43,6 +43,8 @@ fun NavGraphBuilder.settingsScreen(
             onNavigateToInferenceStatus = { navController.navigate("inference_status") },
             // 2026-12-23(B4): RSI 建议审阅屏
             onNavigateToRsiSuggestions = { navController.navigate("rsi_suggestions") },
+            // 2026-12-23(记忆 4.1/4.2): 记忆管理 + 人格画像
+            onNavigateToMemoryManagement = { navController.navigate("memory_management") },
         )
     }
     composable("login") {
@@ -97,6 +99,12 @@ fun NavGraphBuilder.settingsScreen(
     // 2026-12-23(B4): RSI 建议审阅
     composable("rsi_suggestions") {
         com.muse.feature.settings.rsi.RsiSuggestionsScreen(
+            onNavigateBack = { navController.popBackStack() },
+        )
+    }
+    // 2026-12-23(记忆 4.1/4.2): 记忆管理 + 人格画像
+    composable("memory_management") {
+        com.muse.feature.settings.memory.MemoryManagementScreen(
             onNavigateBack = { navController.popBackStack() },
         )
     }

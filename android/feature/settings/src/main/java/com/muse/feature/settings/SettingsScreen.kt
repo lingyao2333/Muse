@@ -62,6 +62,8 @@ fun SettingsScreen(
     onNavigateToInferenceStatus: () -> Unit = {},
     // 2026-12-23(B4): RSI 建议审阅屏
     onNavigateToRsiSuggestions: () -> Unit = {},
+    // 2026-12-23(记忆 4.1/4.2): 记忆管理 + 人格画像
+    onNavigateToMemoryManagement: () -> Unit = {},
 ) {
     val sdkVersion by viewModel.sdkVersion.collectAsState()
     val activePersona by viewModel.activePersona.collectAsState()
@@ -134,6 +136,11 @@ fun SettingsScreen(
                         label = "记忆数",
                         value = memoryCount?.toString() ?: "...",
                         showDivider = true,
+                        trailing = {
+                            androidx.compose.material3.TextButton(onClick = onNavigateToMemoryManagement) {
+                                Text("管理")
+                            }
+                        },
                     )
                     MuseSettingRow(
                         label = "自反思与自动调节",
