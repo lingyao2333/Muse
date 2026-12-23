@@ -37,7 +37,9 @@ data class LoRAIndexEntry(
 data class LoRAIndex(
     val entries: List<LoRAIndexEntry> = emptyList(),
     val activeId: String? = null,
-    val updatedAt: Long = System.nanoTime()
+    val updatedAt: Long = System.nanoTime(),
+    /** 记忆 4.2:按人格作用域记录激活的 LoRA(id),实现人格间互不串用 */
+    val activeByPersona: Map<String, String> = emptyMap()
 )
 
 /**
@@ -66,7 +68,13 @@ class LoRARepository(
     /**
      * 注册一个 LoRA adapter(训练产出 / 导入 / 推送)
      */
-    fun register(loraFile: File, source: String, baseModelId: String, kappa: Double = 0.0): LoRAInfo {
+    fun register(
+        loraFile: File,
+        source: String,
+        baseModelId: String,
+        kappa: Double = 0.0,
+        personaId: String? = null,
+    ): LoRAInfo {
         if (!loraFile.exists()) {
             throw IllegalArgumentException("LoRA file not found: $loraFile")
         }
@@ -82,7 +90,8 @@ class LoRARepository(
                 createdAt = System.nanoTime(),
                 source = source,
                 baseModelId = baseModelId,
-                kappa = kappa
+                kappa = kappa,
+                personaId = personaId,
             )
 
             val newEntry = LoRAIndexEntry(id = id, info = info)
@@ -149,6 +158,104 @@ class LoRARepository(
         saveIndex()
     }
 
+    /** 记忆 4.2:按文件路径删除 LoRA(供 LoRAService 用) */
+    fun deleteByFile(file: String): Boolean = lock.withLock {
+        val target = index.entries.firstOrNull { it.info.file == file } ?: return@withLock false
+        val diskFile = File(target.info.file)
+        if (diskFile.exists()) diskFile.delete()
+        index = index.copy(
+            entries = index.entries.filter { it.id != target.id },
+            activeId = if (index.activeId == target.id) null else index.activeId,
+            activeByPersona = index.activeByPersona.filterValues { it != target.id },
+            updatedAt = System.nanoTime()
+        )
+        saveIndex()
+        true
+    }
+
+    /**
+     * 记忆 4.2:按人格列出 LoRA(绑定该人格或全局未绑定)
+     */
+    fun listByPersona(personaId: String?): List<LoRAInfo> = lock.withLock {
+        if (personaId == null) index.entries.map { it.info }
+        else index.entries.map { it.info }.filter { it.personaId == null || it.personaId == personaId }
+    }
+
+    /**
+     * 记忆 4.2:把 LoRA 绑定到人格作用域
+     */
+    fun bindPersona(loraId: String, personaId: String): LoRAInfo = lock.withLock {
+        val target = index.entries.firstOrNull { it.id == loraId }
+            ?: throw IllegalArgumentException("LoRA not found: $loraId")
+        val updated = target.info.copy(personaId = personaId)
+        index = index.copy(
+            entries = index.entries.map { if (it.id == loraId) it.copy(info = updated) else it },
+            updatedAt = System.nanoTime()
+        )
+        saveIndex()
+        updated
+    }
+
+    /**
+     * 记忆 4.2:为指定人格激活 LoRA(不跨人格串用)
+     */
+    fun setActiveForPersona(loraId: String, personaId: String): LoRAInfo = lock.withLock {
+        val target = index.entries.firstOrNull { it.id == loraId }
+            ?: throw IllegalArgumentException("LoRA not found: $loraId")
+        require(target.info.personaId == null || target.info.personaId == personaId) {
+            "LoRA ${target.info.name} 已绑定人格 ${target.info.personaId},不能激活到 $personaId"
+        }
+        index = index.copy(
+            activeByPersona = index.activeByPersona + (personaId to loraId),
+            updatedAt = System.nanoTime()
+        )
+        saveIndex()
+        target.info
+    }
+
+    /** 记忆 4.2:查询指定人格当前激活的 LoRA */
+    fun getActiveForPersona(personaId: String): LoRAInfo? = lock.withLock {
+        val loraId = index.activeByPersona[personaId] ?: return@withLock null
+        index.entries.firstOrNull { it.id == loraId }?.info
+    }
+
+    /** 记忆 4.2:按文件路径绑定人格(供 LoRAService 用) */
+    fun bindPersonaByFile(file: String, personaId: String): LoRAInfo = lock.withLock {
+        val target = index.entries.firstOrNull { it.info.file == file }
+            ?: throw IllegalArgumentException("LoRA not found: $file")
+        val updated = target.info.copy(personaId = personaId)
+        index = index.copy(
+            entries = index.entries.map { if (it.id == target.id) it.copy(info = updated) else it },
+            updatedAt = System.nanoTime()
+        )
+        saveIndex()
+        updated
+    }
+
+    /** 记忆 4.2:按文件路径为指定人格激活 LoRA(供 LoRAService 用) */
+    fun setActiveForPersonaByFile(file: String, personaId: String): LoRAInfo = lock.withLock {
+        val target = index.entries.firstOrNull { it.info.file == file }
+            ?: throw IllegalArgumentException("LoRA not found: $file")
+        require(target.info.personaId == null || target.info.personaId == personaId) {
+            "LoRA ${target.info.name} 已绑定人格 ${target.info.personaId},不能激活到 $personaId"
+        }
+        index = index.copy(
+            activeByPersona = index.activeByPersona + (personaId to target.id),
+            updatedAt = System.nanoTime()
+        )
+        saveIndex()
+        target.info
+    }
+
+    /** 记忆 4.2:取消指定人格的 LoRA 激活 */
+    fun clearActiveForPersona(personaId: String) = lock.withLock {
+        index = index.copy(
+            activeByPersona = index.activeByPersona - personaId,
+            updatedAt = System.nanoTime()
+        )
+        saveIndex()
+    }
+
     /**
      * 删除一个 LoRA(磁盘 + 索引)
      */
@@ -166,6 +273,7 @@ class LoRARepository(
         index = index.copy(
             entries = newEntries,
             activeId = newActiveId,
+            activeByPersona = index.activeByPersona.filterValues { it != loraId },
             updatedAt = System.nanoTime()
         )
         saveIndex()

@@ -2,22 +2,16 @@
 
 纯 Android 原生实现。**不使用 Flutter / React Native / 任何跨平台框架**。
 
-> **截至 2026-09-23**(Sprint 42 BYO 撤销后):
-> - **M3.5**(2026-09-09 完成):生物认证 + lifecycle 锁定 — 默认 NOBIO 模式 + Settings 开关启用 BIO strict biometric + AppLifecycleObserver ON_STOP 30s grace period 自动 lock + ChatScreen 顶部 LockedCard 提示解锁 + BiometricGate.prompt 触发 BiometricPrompt。24/24 单元测试全过
-> - **M4 双侧完成**(2026-09-09 云 + 2026-09-17 端):muse-cloud v40.7.0 + `:feature:sync` libsodium-jna + `:core:plugin/cloud` CloudConfig/CloudSyncManager/CloudAuditLog + GranularConsent 默认 off
-> - **Sprint 27 Plugin SPI + Local RSI**(2026-09-16):`:core:plugin` 13 契约层文件 + 116 测试用例 + Ed25519 androidTest 真机验证
-> - **Sprint 27 P0 + 27.7**(2026-09-17/18):`JnaHongyuanAutoTuneClient` + `JnaHongyuanCognitiveOrchestratorClient` + `JnaHongyuanPluginEntryClient` + 黄金契约 100%(77/77)+ 真 JNA 46/46
-> - **Sprint 27.10+27.12+27.13**(2026-09-16):Cloud push 隐私优先 + SelfReflection + DecisionLog + AdjustmentPolicy
-> - **Sprint 27.14+27.15**(2026-09-16):iOS CoreML LoRA cgo 骨架(同 commit 双 sprint,16 swift 文件 / 1862 行)
-> - **Sprint 28.1 PluginManager**(2026-09-18):aar v45.32-sprint28.1 + PluginManager 单例 + RegisterExternal API
-> - **Sprint 36-38+**(2026-09-21):Plugin SPI 10 callback + CapabilityDispatcher 抽象 + 双层 integrity 防御(emulator 10/10 PASS + JVM 243/243 + C-ABI 黄金契约 77/77)
-> - **Sprint 39**(2026-09-22):生产 MuseHostApi(host_net 最后一公里)+ Release 打包链路(R8 + signingConfig);16 unit + R8 release 签名
-> - **Sprint 40**(2026-09-22):PluginManager → PluginTaskDispatcher delegate wiring + 生产 keystore(`muse-release-production.jks` RSA 4096 至 2056)+ verify-release-store.ps1;5 unit + signingConfig
-> - **Sprint 41 AI 模型设置页**(2026-09-23):`:core:local/LocalModelManager` + `:core:remote/ApiKeyStore`(AES-256-GCM Keystore)+ `:core:remote/PrivacySettingsStore`(DataStore ByoConfig)+ `MuseRemoteProvider` BYO 重写 + `:feature:settings/.../model/ModelSettingsScreen` + 接缝修复(ChatScreen drawer "设置" 改 `onOpenSettings` → SettingsScreen,原本误跳 Login)+ MuseApp 启动加载硬编码 `qwen3.8-1.5b-q4_k_m.gguf` 改 `localModelManager.resolveModelPath()` + ModelSettingsInstrumentedTest 7/7 PASS + 真后端 `https://115.191.42.13/` 全链路走通截图(`screenshots/sprint41-25..29.png`)
-> - **Sprint 42 BYO 撤销 + Muse 透明代理 MuseCloud**(2026-09-23):owner 反馈"用户使用时无感知" + "为什么有 mock 业务";BYO 三个输入字段(BaseURL/模型名/API Key)完全删除;`MuseRemoteProvider` 占位调 `https://115.191.42.13/api/v1/chat/completions` 用 Bearer access_token(`MuseCloudTokenSource` 接口隔离 `:core:remote` ↔ `:feature:sync`);删除 ApiKeyStore + PrivacySettingsStore + 23 mockk case + mockk/mockwebserver/mockk-agent dep;emulator 真机截图(`screenshots/sprint42b-{01..03}.png`)
-> - **Sprint 55 云端推理档整体退役**(2026-09-29):owner 决策 MuseCloud 不再绑定/转发 LLM;删 `:core:remote` 模块 + `MuseHybridDispatcher` remote 档 + `CloudPathBackend` / `InferencePath.CLOUD_PATH` + AI 模型页云端分区/云端开关 + `InferenceRequest.cloudEnabled` + PersonaEngine `switchTo(cloudEnabled)`;调度链简化 cache → local 两 provider,应用内不存在推理 HTTP 通道;MuseCloud 保留账号鉴权/cifr 同步/推送角色
+> **截至 2026-12-23**(Sprint 62 缺口修复包;详见 `../CHANGELOG.md §Sprint 62` 与 `../docs/Android-剩余缺口清单-2026-12-22.md`):
+> - **端侧模型**:Qwen3.5-0.8B Q4_K_M + 视觉投影器(mmproj) + Qwen3-ASR-0.6B 语音包;`MuseLocalProvider` 单槽换入 ASR;release 首启 Keystore 崩溃修复
+> - **云端**:Sprint 55 透明代理退役 → Sprint 57 起基座直连 BYO(自填 BaseURL/Key/模型名,Keystore AES-256-GCM 仅存本机,`GET {baseURL}/models` + 测试连接);PRIVATE / 断网强制本地
+> - **推理路由**:`InferenceRouter.decide` 接基座 `HongyuanSDK_DualModelDecide`(B5);RSI 建议审阅屏 + 接受(B4);插件验签公钥 pin(B1);A1 云端地址/版本号可配置
+> - **记忆 4.1**:相关性检索(词重叠 + decay + 反投毒/过期 + riskScore)、对话写入提炼(去重/启发式显著度/200 条裁剪)、记忆管理 UI(列表/搜索/编辑/删除/清空)、`MEMORY_BACKUP` 同步 producer(同意门控 + PRIVATE 过滤)、`system:` 命名空间生产/消费
+> - **记忆 4.2**:主子人格共享(`MemoryScope`)、人格画像(`PersonaProfileStore`)、PRIVATE 独立加密密钥(`MemoryCrypto` v3)、人格迁移/合并/擦除(`PersonaMigrationService`,RFC `docs/rfc/persona-migration.md`)、LoRA/用户模型按人格作用域绑定
+> - **插件 / 基座**:基座 AAR `v45.33.0`(81 C-ABI exports,sha256 `054983b6…`)
+> - **历史沿革**:M3.5 生物认证/lifecycle 锁定、M4 双侧 envelope 同步、Sprint 27 Plugin SPI + RSI、Sprint 36-42 Plugin SPI / 发布链路 / 模型设置页、Sprint 55 云端退役均已完成,详见 `../CHANGELOG.md`
 >
-> **累计**:20 module + 445 JVM + 55 instrumented = **500 测试 / 0 fail**;193M debug APK
+> **测试基线**:全量 JVM 单测 + `:app:assembleDebug` 绿;模拟器 `muse_test_34` instrumented 回归见 `../docs/TESTING-GUIDE.md`(历史基线 516 JVM + 109 instrumented)
 
 ## 技术栈（实际锁定）
 
@@ -34,7 +28,7 @@
 | compileSdk | 35 | AGP 8.7 默认 |
 | minSdk | 26 | Android 8.0+ |
 | targetSdk | 35 | 与 compileSdk 对齐 |
-| 基座 | `hongyuan-sdk.aar` **30 MB**(sha256 `59b7636d…91fa`) | **v45.32-sprint28.1**,78 C-ABI exports,内嵌 arm64-v8a 9.7M + x86_64 20.2M |
+| 基座 | `hongyuan-sdk.aar` ~18.6 MB(sha256 `054983b6…2dc73`) | **v45.33.0**,81 C-ABI exports,内嵌 arm64-v8a + x86_64(见 `core/hongyuan/libs/HONGYUAN_AAR_SHA256.txt`) |
 | JNA | 5.14.0 AAR | 来自 `E:/dev/downloads/jna-5.14.0.aar` |
 
 ## 目录结构（截至 2026-09-20,Sprint 25-28.1 全入库）

@@ -155,6 +155,44 @@ class MemoryFeatureTest {
     }
 
     @Test
+    fun `searchSystem ranks system memories and filters tainted`() = runTest {
+        coEvery { dao.listSystem(any()) } returns listOf(
+            entity("system:rsi.accepted.1", "RSI 建议已接受: 调整温度", personaId = "system", salience = 0.8f),
+            entity("system:tainted", "被投毒", personaId = "system", salience = 0.9f, trustStatus = "TAINTED"),
+        )
+
+        val result = repo.searchSystem(query = "RSI", limit = 3, now = 2_000L)
+
+        assertEquals(1, result.size)
+        assertEquals("system:rsi.accepted.1", result[0].key)
+    }
+
+    @Test
+    fun `storeSystem rejects non-system key`() = runTest {
+        var failed = false
+        try {
+            repo.storeSystem("persona:MASTER:x", "v")
+        } catch (e: IllegalArgumentException) {
+            failed = true
+        }
+        assertTrue(failed)
+    }
+
+    @Test
+    fun `listForSync excludes PRIVATE and TAINTED memories`() = runTest {
+        coEvery { dao.listSyncable("persona-PRIVATE", any()) } returns listOf(
+            entity("persona:MASTER:user.city", "上海", personaId = "persona-MASTER"),
+            entity("persona:PRIVATE:user.secret", "私密", personaId = "persona-PRIVATE"),
+            entity("persona:MASTER:user.bad", "投毒", personaId = "persona-MASTER", trustStatus = "TAINTED"),
+        )
+
+        val result = repo.listForSync()
+
+        assertEquals(1, result.size)
+        assertEquals("persona:MASTER:user.city", result[0].key)
+    }
+
+    @Test
     fun `PersonaProfileStore loads fields from memory repository`() = runTest {
         val mockRepo = mockk<MemoryRepository>(relaxed = false)
         coEvery { mockRepo.retrieve("persona-MASTER", "persona:MASTER:profile.style") } returns MemoryItem(

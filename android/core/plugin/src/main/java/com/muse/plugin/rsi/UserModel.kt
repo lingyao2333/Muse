@@ -61,7 +61,10 @@ data class UserModel(
     val lastActivatedAt: Long? = null,
 
     /** 备注(用户自定义) */
-    val note: String? = null
+    val note: String? = null,
+
+    /** 记忆 4.2:绑定的人格作用域(如 "persona-MASTER"),null = 未绑定 */
+    val personaId: String? = null
 ) {
     val extension: String
         get() = filePath.substringAfterLast('.', missingDelimiterValue = "")

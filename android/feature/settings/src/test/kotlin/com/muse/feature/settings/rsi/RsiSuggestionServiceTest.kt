@@ -6,6 +6,9 @@
 package com.muse.feature.settings.rsi
 
 import com.hongyuan.sdk.v45.JnaHongyuanAutoTuneClient
+import com.muse.memory.repo.MemoryRepository
+import io.mockk.coEvery
+import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
@@ -19,7 +22,8 @@ import org.junit.Test
 class RsiSuggestionServiceTest {
 
     private val mockClient: JnaHongyuanAutoTuneClient = mockk()
-    private val service = RsiSuggestionService(mockClient)
+    private val memoryRepo: MemoryRepository = mockk(relaxed = true)
+    private val service = RsiSuggestionService(mockClient, memoryRepo)
 
     @Test
     fun `listSuggestions parses suggestions json`() = runTest {
@@ -56,6 +60,9 @@ class RsiSuggestionServiceTest {
         assertTrue(result.isSuccess)
         verify(exactly = 1) {
             mockClient.acceptSuggestion(match { it.contains(""""suggestion_id":"cand-1"""") })
+        }
+        coVerify(exactly = 1) {
+            memoryRepo.storeSystem("system:rsi.accepted.cand-1", any(), any(), any())
         }
     }
 

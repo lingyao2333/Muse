@@ -114,6 +114,7 @@ class FastPathBackend @Inject constructor(
         val req = resolveVoice(request)
         // 记忆 4.1/4.2:按查询相关性检索(词重叠 + 有效显著度 + 反投毒/衰减过滤),
         // WORK/LIFE 额外读取 MASTER 共享记忆,PRIVATE 仅自身命名空间。
+        // 记忆 4.1:同时消费 system: 命名空间(全局/跨人格规则与审计事实)。
         val memoryContext = withContext(Dispatchers.IO) {
             memoryRepository.searchRelevant(
                 personaIds = MemoryScope.readPersonaIds(req.personaType),
@@ -122,10 +123,13 @@ class FastPathBackend @Inject constructor(
                 minSalience = 0.3f,
             )
         }
+        val systemContext = withContext(Dispatchers.IO) {
+            runCatching { memoryRepository.searchSystem(req.input, limit = 3) }.getOrDefault(emptyList())
+        }
         val profile = withContext(Dispatchers.IO) { personaProfileStore.load(req.personaType) }
 
-        // 2. 拼 prompt(含法规硬规则 + 人格画像 + 用户上下文 + 记忆)
-        val prompt = buildPrompt(req, memoryContext, profile)
+        // 2. 拼 prompt(含法规硬规则 + 人格画像 + 系统记忆 + 用户上下文 + 记忆)
+        val prompt = buildPrompt(req, memoryContext, profile, systemContext)
 
         // 3. 调 MuseHybridDispatcher(短期 Muse 端;长期 = 鸿元 SDK)
         // mode 决策(2026-09-29 云端档以基座直连 BYO 语义回归):
@@ -201,8 +205,11 @@ class FastPathBackend @Inject constructor(
                 minSalience = 0.3f,
             )
         }
+        val systemContext = withContext(Dispatchers.IO) {
+            runCatching { memoryRepository.searchSystem(req.input, limit = 3) }.getOrDefault(emptyList())
+        }
         val profile = withContext(Dispatchers.IO) { personaProfileStore.load(req.personaType) }
-        val prompt = buildPrompt(req, memoryContext, profile)
+        val prompt = buildPrompt(req, memoryContext, profile, systemContext)
         val mode = decideMode(req, prompt)
         val hybridRequest = HybridRequest(
             prefix = "muse:fastpath",
@@ -265,11 +272,13 @@ class FastPathBackend @Inject constructor(
         request: InferenceRequest,
         memoryContext: List<MemoryItem>,
         personaProfile: PersonaProfile? = null,
+        systemContext: List<MemoryItem> = emptyList(),
     ): String = MemoryPromptAssembly.build(
         personaType = request.personaType,
         userInput = request.input,
         memoryContext = memoryContext,
         personaProfile = personaProfile,
+        systemContext = systemContext,
     )
 
     private fun personaKey(type: PersonaType): String = "persona-${type.name}"

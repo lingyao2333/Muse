@@ -110,6 +110,57 @@ class MemoryRepository @Inject constructor(
     ): List<MemoryItem> {
         if (personaIds.isEmpty()) return emptyList()
         val candidates = memoryDao.listByPersonas(personaIds, maxCandidates).map { it.toDomain() }
+        return rank(candidates, query, limit, minSalience, now)
+    }
+
+    /**
+     * 记忆 4.1:system: 命名空间写入(全局/跨人格事实,如 RSI 接受记录、迁移审计)
+     */
+    suspend fun storeSystem(
+        key: String,
+        value: String,
+        salience: Float = 0.8f,
+        provenance: String = "system",
+    ) {
+        require(key.startsWith("system:")) { "system 记忆 key 必须以 'system:' 开头,实际: $key" }
+        store(
+            personaId = SYSTEM_PERSONA_ID,
+            key = key,
+            value = value,
+            salience = salience,
+            provenance = provenance,
+        )
+    }
+
+    /**
+     * 记忆 4.1:system: 命名空间相关性检索(供 prompt 注入 / 全局规则消费)
+     */
+    suspend fun searchSystem(
+        query: String,
+        limit: Int = 3,
+        minSalience: Float = 0.3f,
+        now: Long = System.currentTimeMillis(),
+        maxCandidates: Int = 200,
+    ): List<MemoryItem> {
+        val candidates = memoryDao.listSystem(maxCandidates).map { it.toDomain() }
+        return rank(candidates, query, limit, minSalience, now)
+    }
+
+    /**
+     * 记忆 4.2:可同步/可导出的记忆(强制排除 PRIVATE 与 TAINTED,双层过滤)
+     */
+    suspend fun listForSync(limit: Int = 200): List<MemoryItem> =
+        memoryDao.listSyncable(PRIVATE_PERSONA_ID, limit)
+            .map { it.toDomain() }
+            .filter { it.personaId != PRIVATE_PERSONA_ID && it.trustStatus != "TAINTED" }
+
+    private fun rank(
+        candidates: List<MemoryItem>,
+        query: String,
+        limit: Int,
+        minSalience: Float,
+        now: Long,
+    ): List<MemoryItem> {
         val qTokens = tokenize(query)
         return candidates
             .filter { it.trustStatus != "TAINTED" }
@@ -271,6 +322,12 @@ class MemoryRepository @Inject constructor(
     companion object {
         /** GAP-7:trustStatus 合法值(对齐鸿元 v1.1 JSON Schema) */
         private val VALID_TRUST_STATUS = setOf("UNVERIFIED", "TRUSTED", "TAINTED")
+
+        /** system: 命名空间归属的 persona_id */
+        const val SYSTEM_PERSONA_ID = "system"
+
+        /** PRIVATE 人格作用域 id(同步/导出强制排除) */
+        const val PRIVATE_PERSONA_ID = "persona-PRIVATE"
     }
 
     private fun validateKey(key: String) {

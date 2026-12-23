@@ -59,6 +59,14 @@ object PluginCapabilityModule {
         auditLog: CloudAuditLog,
     ): CloudSyncController = CloudSyncController(config, auditLog)
 
+    /** 记忆 4.1:MEMORY_BACKUP 同步门控 → CloudConfig.shouldSend(MEMORY_BACKUP) */
+    @Provides
+    @Singleton
+    fun provideMemoryBackupConsent(controller: CloudSyncController): com.muse.feature.sync.MemoryBackupConsent =
+        com.muse.feature.sync.MemoryBackupConsent {
+            controller.getConfig().shouldSend(com.muse.plugin.cloud.DataType.MEMORY_BACKUP)
+        }
+
     /** Self-reflection 默认 config:kappa=0.65, variance=0.15, cloudEnabled=false */
     @Provides
     @Singleton

@@ -226,6 +226,11 @@ dependencies {
     androidTestImplementation("com.google.dagger:hilt-android-testing:2.51.1")
     androidTestImplementation(project(":core:local"))   // Sprint 42: LocalModelManagerInstrumentedTest
     kspAndroidTest("com.google.dagger:hilt-android-compiler:2.51.1")
+    // 记忆 4.1:MemoryManagementScreen Compose 仪器测试
+    androidTestImplementation(platform(libs.androidx.compose.bom))
+    androidTestImplementation(libs.androidx.compose.ui.test.junit4)
+    androidTestImplementation(libs.androidx.compose.ui.test.manifest)
+    debugImplementation(libs.androidx.compose.ui.test.manifest)
 }
 
 // 用 HiltTestApplication 替换 MuseApp,Hilt 提供测试用的 @AndroidEntryPoint

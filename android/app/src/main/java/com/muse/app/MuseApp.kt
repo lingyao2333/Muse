@@ -15,6 +15,7 @@ package com.muse.app
 import android.app.Application
 import android.util.Log
 import androidx.lifecycle.ProcessLifecycleOwner
+import com.muse.feature.sync.MemorySyncProducer
 import com.muse.feature.sync.SyncArbiter
 import com.muse.feature.sync.SyncKeyRegistry
 import com.muse.feature.sync.SyncScheduler
@@ -23,6 +24,7 @@ import com.muse.feature.sync.api.AuthSession
 import com.muse.local.MuseLocalProvider
 import com.muse.memory.crypto.DatabaseKeyManager
 import com.muse.memory.crypto.MemoryCrypto
+import com.muse.memory.crypto.PrivateMemoryKeyProvider
 import com.muse.memory.repo.PersonaRepository
 import com.muse.plugin.PluginManager
 import dagger.hilt.android.HiltAndroidApp
@@ -51,6 +53,10 @@ class MuseApp : Application() {
     @Inject lateinit var syncArbiter: SyncArbiter
     /** M4.5-A.4: WorkManager 调度后台 sync 任务 */
     @Inject lateinit var syncScheduler: SyncScheduler
+    /** 记忆 4.1:MEMORY_BACKUP 同步 producer(受同意门控 + PRIVATE 过滤) */
+    @Inject lateinit var memorySyncProducer: MemorySyncProducer
+    /** 记忆 4.2:PRIVATE 人格独立记忆密钥 */
+    @Inject lateinit var privateMemoryKeyProvider: PrivateMemoryKeyProvider
     /** J 步(2026-09-10): AuthSession(从 EncryptedSharedPreferences 恢复 token,供 AuthInterceptor) */
     @Inject lateinit var authSession: AuthSession
     /** I.2(2026-09-10): DatabaseKeyManager 提供 32B SQLCipher 主密钥(M3 真 master key) */
@@ -95,6 +101,16 @@ class MuseApp : Application() {
                 Log.i(TAG, "I.2 步: MemoryCrypto 喂入真 master key from DatabaseKeyManager")
             } catch (e: Throwable) {
                 Log.w(TAG, "I.2 步: ensureUnlocked 失败,MemoryCrypto 用 v1 占位 IKM: ${e.message}")
+            }
+        }
+
+        // 记忆 4.2:PRIVATE 独立记忆密钥(存 SecureFileStore,与共享 IKM 隔离)
+        appScope.launch {
+            try {
+                privateMemoryKeyProvider.ensureProvided()
+                Log.i(TAG, "记忆 4.2: PRIVATE 独立记忆密钥已注入 MemoryCrypto")
+            } catch (e: Throwable) {
+                Log.w(TAG, "记忆 4.2: PRIVATE 独立密钥加载失败,PRIVATE 写入暂退化为 v2: ${e.message}")
             }
         }
 
@@ -162,15 +178,6 @@ class MuseApp : Application() {
 
         // M4: 启动时同步注册本机 X25519 公钥到 muse-cloud(M4-G2)
         // isLoggedIn()=false 时 no-op,M4 不重做 login 流程
-        appScope.launch {
-            try {
-                syncKeyRegistry.registerOnBoot()
-                Log.i(TAG, "M4 SyncKeyRegistry.registerOnBoot() done")
-            } catch (e: Throwable) {
-                Log.e(TAG, "M4 sync register failed: ${e.message}", e)
-            }
-        }
-
         // M4.5-A.2: 启动并发 push 仲裁 worker(进程内全局串行)
         syncArbiter.start(appScope)
         Log.i(TAG, "M4.5-A.2 SyncArbiter worker started")
@@ -188,19 +195,40 @@ class MuseApp : Application() {
             }
         }
 
-        // M4.5-A.4: WorkManager 周期 sync(每 6h) + 启动 immediate 一次(空 records,纯 pull)
+        // M4.5-A.4: WorkManager 周期 sync(每 6h) + 启动 immediate 一次
+        // 启动 immediate:先注册本机公钥 → 记忆 4.1 producer(同意门控 + PRIVATE 过滤)→ 入队
         // 失败由 caller 决定;WorkManager 自带 backoff
         // **J 步(2026-09-10)**:deviceId 从 AuthSession 取真实值(bug fix:不再 hardcoded "pending-login")
         val deviceId = authSession.state.value.deviceId.ifBlank { "pending-login" }
-        try {
-            syncScheduler.enqueueImmediate(
-                deviceId = deviceId,
-                pendingRecords = emptyList(),
-                sinceVersionVectors = emptyMap(),
-            )
-            Log.i(TAG, "M4.5-A.4 SyncScheduler.enqueueImmediate done (device=$deviceId)")
-        } catch (e: Throwable) {
-            Log.e(TAG, "M4.5-A.4 SyncScheduler enqueue failed: ${e.message}", e)
+        appScope.launch {
+            try {
+                syncKeyRegistry.registerOnBoot()
+                Log.i(TAG, "M4 SyncKeyRegistry.registerOnBoot() done")
+            } catch (e: Throwable) {
+                Log.e(TAG, "M4 sync register failed: ${e.message}", e)
+            }
+            val pending = if (authSession.isLoggedIn()) {
+                try {
+                    memorySyncProducer.producePending(deviceId).also {
+                        Log.i(TAG, "记忆 4.1: MEMORY_BACKUP pending=${it.size} (PRIVATE 已过滤)")
+                    }
+                } catch (e: Throwable) {
+                    Log.w(TAG, "记忆 4.1: MEMORY_BACKUP produce failed: ${e.message}")
+                    emptyList()
+                }
+            } else {
+                emptyList()
+            }
+            try {
+                syncScheduler.enqueueImmediate(
+                    deviceId = deviceId,
+                    pendingRecords = pending,
+                    sinceVersionVectors = emptyMap(),
+                )
+                Log.i(TAG, "M4.5-A.4 SyncScheduler.enqueueImmediate done (device=$deviceId, pending=${pending.size})")
+            } catch (e: Throwable) {
+                Log.e(TAG, "M4.5-A.4 SyncScheduler enqueue failed: ${e.message}", e)
+            }
         }
         try {
             syncScheduler.enqueuePeriodic(

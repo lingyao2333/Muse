@@ -68,6 +68,31 @@ class UserModelManager(
     }
 
     /**
+     * 记忆 4.2:按人格作用域列出模型(绑定该人格或全局未绑定)
+     */
+    suspend fun listForPersona(personaId: String): List<UserModel> = mutex.withLock {
+        index.models.filter { it.personaId == null || it.personaId == personaId }
+    }
+
+    /**
+     * 记忆 4.2:把用户导入模型绑定到人格作用域
+     */
+    suspend fun bindToPersona(modelId: String, personaId: String): Boolean = mutex.withLock {
+        var updated = false
+        val newModels = index.models.map {
+            if (it.id == modelId) {
+                updated = true
+                it.copy(personaId = personaId)
+            } else it
+        }
+        if (updated) {
+            index = index.copy(models = newModels)
+            saveIndex()
+        }
+        updated
+    }
+
+    /**
      * 导入一个文件
      *
      * @param sourceFile 源文件(可以是任意位置)

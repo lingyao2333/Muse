@@ -189,7 +189,9 @@ data class LoRATrainRequest(
     val currentLoraFile: String? = null,
     val feedback: FeedbackBatch,
     val outputDir: String,
-    val hyperParams: LoRAHyperParams = LoRAHyperParams()
+    val hyperParams: LoRAHyperParams = LoRAHyperParams(),
+    /** 记忆 4.2:所属人格作用域(如 "persona-MASTER"),null = 全局 */
+    val personaId: String? = null
 )
 
 @Serializable
@@ -209,7 +211,9 @@ data class LoRAInfo(
     val createdAt: Long = 0,
     val source: String = "local_train",  // "local_train" / "user_import" / "cloud_pushed"
     val baseModelId: String = "",
-    val kappa: Double = 0.0
+    val kappa: Double = 0.0,
+    /** 记忆 4.2:绑定的人格作用域(如 "persona-MASTER"),null = 全局未绑定 */
+    val personaId: String? = null
 ) {
     companion object {
         const val SOURCE_LOCAL_TRAIN = "local_train"

@@ -19,11 +19,16 @@
 **记忆模块 4.1 / 4.2**
 - 4.1 检索:`MemoryRepository.searchRelevant` 按词重叠 + 有效显著度(decay 衰减)+ 反投毒(过滤 TAINTED)/过期 + riskScore 排序;`FastPathBackend` 与 `MuseMemoryBackend` 接入。
 - 4.1 写入:`storeConversationTurn` 近 50 条去重 + 事实/偏好类显著度提升 + 每人格 200 条裁剪;`reviewNotes` 透传修复。
-- 4.1 UI:新增 `MemoryManagementScreen`/`MemoryManagementViewModel`(列表/搜索/编辑/删除/清空),设置页「记忆数」行可进入。
+- 4.1 UI:新增 `MemoryManagementScreen`/`MemoryManagementViewModel`(列表/搜索/编辑/删除/清空),设置页「记忆数」行可进入;新增 Compose 仪器测试 `MemoryManagementUiInstrumentedTest`(列表/搜索/删除/空态/画像保存)。
+- 4.1 同步 producer:`MemorySyncProducer`(feature:sync)受 `CloudConfig.shouldSend(MEMORY_BACKUP)` 门控,把 `MemoryRepository.listForSync()` 组装为 SyncRecord 交启动 immediate sync envelope 上行;PRIVATE / TAINTED 双层排除。
+- 4.1 `system:` 命名空间:`MemoryRepository.storeSystem/searchSystem/listSystem`;生产者 `RsiSuggestionService.accept`(写 `system:rsi.accepted.<id>`)、人格迁移审计;消费者 `FastPathBackend` 检索并注入 prompt「系统记忆」段(`MemoryPromptAssembly`)。
 - 4.2:`MemoryScope` 实现 WORK/LIFE 共享 MASTER 记忆、PRIVATE 仅自身;`PersonaProfileStore` 加密存人格画像(风格/偏好/边界)并注入 prompt;设置页记忆管理可编辑画像。
+- 4.2 PRIVATE 独立密钥:`MemoryCrypto` 新增 v3 密文(独立 32B IKM,`PrivateMemoryKeyProvider` 存 SecureFileStore,与共享 IKM 隔离);`listForSync` 强制排除 PRIVATE,同步/导出零泄漏。
+- 4.2 人格迁移:`PersonaMigrationService` 实现 copy/merge/migrate/erase(PRIVATE 不可作源、MASTER 不可迁移/擦除、每次操作写 system 审计);RFC 见 `docs/rfc/persona-migration.md`。
+- 4.2 人格培育:`LoRAInfo`/`LoRATrainRequest`/`UserModel` 增 `personaId`;`LoRARepository`/`LoRAService` 按人格激活与绑定(不跨人格串用);`UserModelManager.bindToPersona/listForPersona`。
 - 此前已修:统一 `persona_id` 为 `persona-<TYPE>`;`PersonaEngine` 重启恢复上次活跃人格。
 
-**验证**:`:app:assembleDebug` + `testDebugUnitTest` 通过;`:core:memory` / `:core:persona` / `:core:inference` / `:feature:settings` 单测通过;插件签名工具用临时 manifest 实测通过。
+**验证**:`:app:assembleDebug` + `testDebugUnitTest` 通过;`:core:memory` / `:core:plugin` / `:feature:sync` / `:feature:settings` / `:core:inference` 新增单测通过(MemoryCryptoPrivateKeyTest 6 / PersonaMigrationServiceTest 7 / MemoryFeatureTest 10 / PersonaLoRABindingTest 6 / MemorySyncProducerTest 3 / RsiSuggestionServiceTest 4);模拟器 `muse_test_34` 上 `MemoryManagementUiInstrumentedTest` 通过;插件签名工具用临时 manifest 实测通过。
 
 ### ☁️ Sprint 57 — 云端档回归:基座直连 BYO(用户自填 key + 确认模型名)(owner 决策)(2026-09-29)
 

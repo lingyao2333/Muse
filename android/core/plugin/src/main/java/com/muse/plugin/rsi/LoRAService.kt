@@ -87,7 +87,8 @@ class LoRAService(
                 loraFile = loraFile,
                 source = source,
                 baseModelId = req.baseModelId,
-                kappa = 0.75
+                kappa = 0.75,
+                personaId = req.personaId,
             )
 
             LoRATrainResult(
@@ -152,6 +153,32 @@ class LoRAService(
     override fun currentAdapter(): LoRAInfo? {
         return currentActiveLora ?: repository.getActive()
     }
+
+    // ============ 记忆 4.2:人格作用域绑定 ============
+
+    /** 列出该人格可用的 LoRA(绑定该人格或全局未绑定) */
+    fun listAdaptersForPersona(personaId: String): List<LoRAInfo> =
+        repository.listByPersona(personaId)
+
+    /** 把 LoRA 绑定到人格作用域 */
+    fun bindAdapterToPersona(name: String, personaId: String): LoRAInfo {
+        val target = repository.listAll().firstOrNull { it.name == name }
+            ?: throw IllegalArgumentException("LoRA not found by name: $name")
+        return repository.bindPersonaByFile(target.file, personaId)
+    }
+
+    /** 为指定人格激活 LoRA(不跨人格串用) */
+    suspend fun selectAdapterForPersona(name: String, personaId: String) {
+        withContext(Dispatchers.Default) {
+            val target = repository.listAll().firstOrNull { it.name == name }
+                ?: throw IllegalArgumentException("LoRA not found by name: $name")
+            repository.setActiveForPersonaByFile(target.file, personaId)
+        }
+    }
+
+    /** 查询指定人格当前激活的 LoRA */
+    fun currentAdapterFor(personaId: String): LoRAInfo? =
+        repository.getActiveForPersona(personaId)
 
     companion object {
         private const val TAG = "LoRAService"

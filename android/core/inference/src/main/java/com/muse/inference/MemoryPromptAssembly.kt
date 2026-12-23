@@ -58,6 +58,7 @@ internal object MemoryPromptAssembly {
         memoryContext: List<MemoryItem>,
         format: MemoryInjectionFormat = MemoryInjectionFormat.DIALOGUE,
         personaProfile: PersonaProfile? = null,
+        systemContext: List<MemoryItem> = emptyList(),
     ): String = buildString {
         // 1. 法规合规硬规则(不可变)
         appendLine("# 灵犀 Muse · 你的 AI 第二大脑")
@@ -82,6 +83,13 @@ internal object MemoryPromptAssembly {
             if (personaProfile.boundaries.isNotBlank()) appendLine("- 边界: ${personaProfile.boundaries}")
         }
         appendLine()
+
+        // 2.5 系统记忆(记忆 4.1:system: 命名空间,全局/跨人格事实)
+        if (systemContext.isNotEmpty()) {
+            appendLine("## 系统记忆")
+            systemContext.forEach { item -> appendLine("- ${item.value}") }
+            appendLine()
+        }
 
         // 3. 记忆上下文
         if (memoryContext.isNotEmpty()) {

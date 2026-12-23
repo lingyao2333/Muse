@@ -60,6 +60,23 @@ interface MemoryDao {
     @Query("SELECT * FROM memory_items WHERE persona_id IN (:personaIds) ORDER BY transaction_time DESC LIMIT :limit")
     suspend fun listByPersonas(personaIds: List<String>, limit: Int): List<MemoryItemEntity>
 
+    /**
+     * 2026-12-23(记忆 4.1):system: 命名空间记忆(全局/跨人格)
+     */
+    @Query("SELECT * FROM memory_items WHERE memory_key LIKE 'system:%' ORDER BY transaction_time DESC LIMIT :limit")
+    suspend fun listSystem(limit: Int): List<MemoryItemEntity>
+
+    /**
+     * 2026-12-23(记忆 4.2):可同步/可导出的记忆(排除 PRIVATE 与 TAINTED)
+     */
+    @Query("""
+        SELECT * FROM memory_items
+        WHERE persona_id != :excludedPersonaId AND trust_status != 'TAINTED'
+        ORDER BY transaction_time DESC
+        LIMIT :limit
+    """)
+    suspend fun listSyncable(excludedPersonaId: String, limit: Int): List<MemoryItemEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(item: MemoryItemEntity)
 

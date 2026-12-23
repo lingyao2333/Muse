@@ -1,5 +1,7 @@
 # 灵犀最小 MVP 路径
 
+> **2026-12-23 现状更新**：本文件下方 2026-09-20 盘点仅作历史基线。当前（Sprint 62）端侧默认模型为 **Qwen3.5-0.8B Q4_K_M + 视觉投影器**（非 Qwen3-1.7B）；Sprint 55 已删除 `CloudPathBackend` / 云端透明代理，Sprint 57 起云端为**基座直连 BYO**；记忆 4.1/4.2（相关性检索/写入提炼/管理 UI、主子人格共享/人格画像/PRIVATE 独立密钥/同步 producer/人格迁移/LoRA 绑定）已完成；验证以 `CHANGELOG.md §Sprint 62`、`docs/TESTING-GUIDE.md`、`docs/Android-剩余缺口清单-2026-12-22.md` 为准。
+
 > **本文目的**：让一个开发者从 clone 仓库到跑通"断网完成一轮带记忆对话"有清晰路径。
 >
 > **目标产物**：纯离线、零 muse-cloud 依赖，端侧跑通 User 输入 → Persona 切换 → 记忆存取 → 再次带回上下文。
@@ -188,7 +190,7 @@
    - 或 fork llama.cpp 自建 NDK module
 
 2. **模型权重**
-   - 首选 Qwen3-1.7B-Instruct（端侧 1.7B 量级，中文友好，Apache-2.0）
+   - ~~首选 Qwen3-1.7B-Instruct~~ → 2026-10 定版 **Qwen3.5-0.8B Q4_K_M + 视觉投影器**（历史选型见 CHANGELOG）
    - 备选 Phi-3-mini-4k、Gemma-2-2B-IT
    - 权重放 `~/.muse/models/`（不入 git，受 `.gitignore` 保护）
 
@@ -312,13 +314,13 @@ M2 MVP 完成的判定（2026-09-20 已 9/10 完成,第 10 项受 Sprint 28.1 �
 
 ### Sprint 36+ Android 任务清单(按价值排序,截至 2026-09-21)
 
-| # | 任务 | 状态 | 排期 |
+| # | 任务 | 状态 | 备注 |
 |---|---|---|---|
-| 1 | kotlinx.coroutines 真异步派发 Muse app 端验证 | ⏳ 待办 | 1 天 |
-| 2 | Plugin manifest ed25519 验签 end-to-end | ⏳ 待办 | 1 天 |
-| 3 | PluginManager 真实加载外部 .so 测试 | ⏳ 待办 | 1 天 |
-| 4 | Capability interface 抽象(替换 if/else 分支) | ⏳ 待办 | 2 天 |
-| 5 | ✅ CHANGELOG/AGENTS.md 同步 Sprint 36-38+ 状态 | 已完成 | 0.5 天 |
+| 1 | kotlinx.coroutines 真异步派发 Muse app 端验证 | ✅ 已完成 | `5f4835e`，emulator 6/6 PASS |
+| 2 | Plugin manifest ed25519 验签 end-to-end | ✅ 已完成 | `5f4835e`，unit 4/4 PASS；B1 正式公钥 pin 于 2026-12-23 |
+| 3 | PluginManager 真实加载外部 .so 测试 | ✅ 已完成 | `b22c8c5` + `5459eea`，emulator 4/4 PASS |
+| 4 | Capability interface 抽象(替换 if/else 分支) | ✅ 已完成 | `7d58be2`，unit 10/10 PASS |
+| 5 | ✅ CHANGELOG/AGENTS.md 同步 Sprint 36-38+ 状态 | ✅ 已完成 | `93aa193` |
 
 **详细 Sprint 34-38+ Pitfall 列表**:见 [`Muse/AGENTS.md` §关键技术决策] + [`Muse/CHANGELOG.md`] 对应 sprint 条目。
 

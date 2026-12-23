@@ -9,6 +9,7 @@
 package com.muse.feature.settings.rsi
 
 import com.hongyuan.sdk.v45.JnaHongyuanAutoTuneClient
+import com.muse.memory.repo.MemoryRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
@@ -37,6 +38,8 @@ data class RsiSuggestion(
 @Singleton
 class RsiSuggestionService @Inject constructor(
     private val autoTuneClient: JnaHongyuanAutoTuneClient,
+    /** 记忆 4.1:接受记录写入 system: 命名空间(全局事实消费者: FastPathBackend) */
+    private val memoryRepository: MemoryRepository,
 ) {
 
     /** 拉取建议列表 */
@@ -77,6 +80,16 @@ class RsiSuggestionService @Inject constructor(
             val ok = Json.parseToJsonElement(raw).jsonObject["ok"]
                 ?.jsonPrimitive?.booleanOrNull == true
             if (!ok) error("基座拒绝接受: $raw")
+            // 记忆 4.1:system: 命名空间生产者(接受审计,后续由 prompt 注入消费)
+            runCatching {
+                memoryRepository.storeSystem(
+                    key = "system:rsi.accepted.$id",
+                    value = "RSI 建议已接受: $id",
+                    salience = 0.7f,
+                    provenance = "rsi",
+                )
+            }
+            Unit
         }
     }
 }
