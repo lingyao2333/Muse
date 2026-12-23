@@ -67,15 +67,14 @@ android {
         applicationId = "com.muse.app"
         minSdk = 33  // Sprint 27 升到 33 (:core:plugin 需要 EdEC API)
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0-M1"
 
-        // E 步: HTTPS(nginx 反代 443,自签名 CA 见 res/raw/muse_cloud_ca.crt)
-        // Sprint 46: emulator 网络隔离走本地代理
-        //   adb reverse tcp:8443 tcp:8443
-        //   python scripts/musecloud_proxy.py --port 8443
-        // 真机直连 https://115.191.42.13/(cleartextTrafficPermitted=false 强制 HTTPS)
-        buildConfigField("String", "MUSE_CLOUD_BASE_URL", "\"http://localhost:8443/\"")
+        // A1(2026-12-23):MUSE_CLOUD_BASE_URL 改为可配置
+        //   - 优先级: Gradle 属性 -PmuseCloudBaseUrl=... / ORG_GRADLE_PROJECT_museCloudBaseUrl
+        //   - 未配置时: debug = 本地代理 http://localhost:8443/(adb reverse)
+        //               release = 正式环境 https://115.191.42.13/
+        //   - 版本号同样支持 -PmuseVersionCode / -PmuseVersionName 覆盖
+        versionCode = providers.gradleProperty("museVersionCode").orNull?.toIntOrNull() ?: 2
+        versionName = providers.gradleProperty("museVersionName").orNull ?: "0.2.0"
 
         // I/C/D 步闭环验证(2026-09-10):用本地 HiltTestRunner 启动 HiltTestApplication,
         // @HiltAndroidTest 配套需要(否则 HiltAndroidRule 无法 inject)
@@ -84,10 +83,16 @@ android {
     }
 
     buildTypes {
+        val cloudBaseUrlOverride = providers.gradleProperty("museCloudBaseUrl").orNull
         getByName("debug") {
             // Debug 包不混淆,便于本地调试
             isMinifyEnabled = false
             applicationIdSuffix = ".debug"
+            buildConfigField(
+                "String",
+                "MUSE_CLOUD_BASE_URL",
+                "\"${cloudBaseUrlOverride ?: "http://localhost:8443/"}\"",
+            )
         }
         getByName("release") {
             isMinifyEnabled = true
@@ -96,6 +101,11 @@ android {
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
+            )
+            buildConfigField(
+                "String",
+                "MUSE_CLOUD_BASE_URL",
+                "\"${cloudBaseUrlOverride ?: "https://115.191.42.13/"}\"",
             )
         }
     }

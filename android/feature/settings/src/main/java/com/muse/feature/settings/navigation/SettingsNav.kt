@@ -41,6 +41,8 @@ fun NavGraphBuilder.settingsScreen(
             onNavigateToModelSettings = { navController.navigate("model_settings") },
             // 2026-09-28: 鸿元基座推理状态页(destination 在 :app MuseNavGraph 注册)
             onNavigateToInferenceStatus = { navController.navigate("inference_status") },
+            // 2026-12-23(B4): RSI 建议审阅屏
+            onNavigateToRsiSuggestions = { navController.navigate("rsi_suggestions") },
         )
     }
     composable("login") {
@@ -89,6 +91,12 @@ fun NavGraphBuilder.settingsScreen(
     // Sprint 41: AI 模型设置
     composable("model_settings") {
         com.muse.feature.settings.model.ModelSettingsScreen(
+            onNavigateBack = { navController.popBackStack() },
+        )
+    }
+    // 2026-12-23(B4): RSI 建议审阅
+    composable("rsi_suggestions") {
+        com.muse.feature.settings.rsi.RsiSuggestionsScreen(
             onNavigateBack = { navController.popBackStack() },
         )
     }

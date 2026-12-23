@@ -91,8 +91,8 @@ object HostApiModule {
      *   (dlopen + RealJnaSdkBridge;dlopen 失败时 factory fallback MockJnaSdkBridge)
      * - InMemorySandboxTest:进程内烟测(AndroidProcessSandboxTest 需 smoke_test
      *   可执行文件,留后续 sprint 升级)
-     * - pinnedPublicKeyHex:占位(全零)— 任何 manifest 验签必然失败 = fail-closed,
-     *   owner 发布正式 plugin 时替换为真实 ed25519 公钥 hex
+     * - pinnedPublicKeyHex:正式 ed25519 公钥(2026-12-23 B1 落位),
+     *   签名工具见 android/scripts/PluginSigning.java;私钥在 gitignored 的 secrets/
      * - delegateSink = PluginTaskDispatcherSink:host_schedule → plugin
      *   Capability_Invoke 路由在装配时即接线(无需运行时手动 set)
      *
@@ -108,13 +108,19 @@ object HostApiModule {
             context = context,
             pluginsRoot = java.io.File(context.filesDir, "plugins"),
             sandboxTest = com.muse.plugin.loader.InMemorySandboxTest(),
-            pinnedPublicKeyHex = PLUGIN_PINNED_PUBKEY_HEX_PLACEHOLDER,
+            pinnedPublicKeyHex = PLUGIN_PINNED_PUBKEY_HEX,
             defaultSource = com.muse.plugin.PluginSource.EXTERNAL,
         )
         return PluginManager(loader).also { it.delegateSink = sink }
     }
 }
 
-/** Sprint 40:plugin 签名公钥 pin — 占位,加载任何 plugin 都会验签失败(fail-closed) */
-private const val PLUGIN_PINNED_PUBKEY_HEX_PLACEHOLDER =
-    "0000000000000000000000000000000000000000000000000000000000000000"
+/**
+ * B1(2026-12-23):plugin 验签 ed25519 公钥 pin(正式密钥对)
+ *
+ * 对应私钥存放在 gitignored 的 `Muse/secrets/plugin-signing-ed25519.key`(不入库);
+ * 签名流程:`java android/scripts/PluginSigning.java sign <artifact> <keyfile> <manifest.json>`。
+ * 替换/轮换公钥时必须同步重新签名所有已分发插件。
+ */
+private const val PLUGIN_PINNED_PUBKEY_HEX =
+    "17b223ebdfc2f2a351e7ea97f76ec2fa16d58a32f7446eb2669507b0d41b823e"

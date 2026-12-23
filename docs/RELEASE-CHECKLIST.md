@@ -7,18 +7,18 @@
 
 ## A. 发布阻塞项(不改不能发)
 
-- [ ] **A1. MuseCloud 服务地址**:`app/build.gradle.kts` `MUSE_CLOUD_BASE_URL` 当前编译期写死 `http://localhost:8443/`。发布前指向真实部署环境(注意 prod 配置是 `https://115.191.42.13/` 走 HTTPS)并重新打包;注册/登录/同步全部依赖它。
+- [x] ~~**A1. MuseCloud 服务地址**~~ → 2026-12-23 已改为 `-PmuseCloudBaseUrl` 可配置:debug 默认 `http://localhost:8443/`,release 默认 `https://115.191.42.13/`;版本号支持 `-PmuseVersionCode` / `-PmuseVersionName`。**发布前仍需 owner 确认正式地址与版本号并重新打包**。
 - [ ] **A2. 签名**:~~未配置正式签名~~ → 已配好生产 keystore(Sprint 39/40,`android/keystore.properties` + `muse-release-production.jks`,CN=Muse Release,SHA-256 `c8e3366e…0f9f`)。2026-10-22 实测 release APK 签名有效(v2 方案),R8 混淆跑通。上渠道前仍需复核 `minifyEnabled` 混淆规则。
 - [ ] **A3. 合规**:中国境内发布需备案/软著/等保(见 2026-09-20 融资调研结论:不公开仓库,主动避免监管视野)。
 - [x] ~~A4. release 首启崩溃~~ → 2026-10-22 实测发现并修复:`AndroidKeystoreKeyWrapper.generateMasterKey()` 构造了 `KeyGenParameterSpec` 却从未 `keyGen.init(builder.build())`,release 包(非 debuggable → 走 Keystore 分支)首次启动必抛 `IllegalStateException: Not initialized`。**debug+emulator 走 `SoftwareFallbackKeyWrapper` 所以从未暴露,真机 release 是唯一暴露路径**。修复后重建 → 装 → 启动正常。
 
 ## B. 功能保留项(可发布但需修复或如实标注)
 
-- [ ] **B1. 插件验签 pin 公钥全零**(`HostApiModule.kt`):外部插件加载必验签失败(fail-closed,内置插件不受影响)。需生成正式 ed25519 密钥对、公钥入库、私钥交插件作者签名链路。修复前对外话术:外部插件生态未开放。
-- [ ] **B2. 联系人分析器全占位**(`feature/contact`):doubao/wenxin/openai `available()=false`,仅"手动填写"可用。需真实厂商 API 接入(涉及 key 管理与隐私评估)。修复前对外话术:联系人分析为手动模式。
+- [x] ~~**B1. 插件验签 pin 公钥全零**~~ → 2026-12-23 已生成正式 ed25519 密钥对并 pin 公钥(`17b223eb…823e`);私钥在 gitignored `secrets/plugin-signing-ed25519.key`;签名工具 `android/scripts/PluginSigning.java`。
+- [ ] **B2. 联系人分析器全占位**(`feature/contact`):doubao/wenxin/openai `available()=false`,仅"手动填写"可用。**2026-12-23 owner 决定暂不使用云端模型**,云端实现已回退,对外话术:联系人分析为手动模式;MLKit 估龄 TODO。
 - [ ] **B3. 无模型且无云端时的兜底体验**:聊天回落基座 `AgentRun` echo 占位(用户可见"占位服务回答"横幅)。根治 = GAP-6(基座 `AgentRunWithTools` 真 provider)或引导用户完成模型导入/云端配置。横幅文案已如实,可带此状态发布。
-- [ ] **B4. RSI 建议无消费入口**:`GetAutoTuneSuggestions`/`AcceptSuggestion` 已绑定但无审阅 UI,且基座数据源 placeholderEvolver 恒空。建议链路 = 基座补真 evolver + Muse 补审阅屏(一个 sprint 量级)。当前 RSI 自动调度(TriggerAutoTune daily)可用。
-- [ ] **B5. 推理路由硬编码 3 规则**(GAP-5,`InferenceRouter.decide`):基座 `DualModelDecide` 已绑定未接。切换属行为变更,需独立 sprint + 回归(ChatML 中文回复质量、水印、PRIVATE 强制离线不回归)。
+- [x] ~~**B4. RSI 建议无消费入口**~~ → 2026-12-23 已补审阅屏(`RsiSuggestionsScreen` + 设置页「查看建议」入口 + 接受/刷新);基座建议数据源是否恒空需真机核实。
+- [x] ~~**B5. 推理路由硬编码 3 规则**~~ → 2026-12-23 `InferenceRouter.decide()` 已改接基座 `DualModelDecide`(`DualModelDecider`),异常回落本地规则;发布前需做一次真机/模拟器回归(ChatML、水印、PRIVATE 强制离线)。
 
 ## C. 已在 2026-10-05 修复(存档备查)
 

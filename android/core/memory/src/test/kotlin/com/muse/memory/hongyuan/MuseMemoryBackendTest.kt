@@ -158,7 +158,7 @@ class MuseMemoryBackendTest {
             MemoryItem(
                 key = "persona:MASTER:user.profile",
                 value = "alice",
-                personaId = "MASTER",
+                personaId = "persona-MASTER",
                 salience = 0.85f,
                 validTime = 1700000000000L,
                 transactionTime = 1700000000000L,
@@ -179,7 +179,7 @@ class MuseMemoryBackendTest {
             MemoryItem(
                 key = "persona:MASTER:k$it",
                 value = "v$it",
-                personaId = "MASTER",
+                personaId = "persona-MASTER",
                 transactionTime = 0L,
             )
         }
@@ -204,7 +204,7 @@ class MuseMemoryBackendTest {
         coEvery { repo.retrieve(any(), any()) } returns MemoryItem(
             key = "persona:MASTER:user.x",
             value = "hello",
-            personaId = "MASTER",
+            personaId = "persona-MASTER",
             transactionTime = 0L,
         )
 
@@ -232,14 +232,14 @@ class MuseMemoryBackendTest {
             MemoryItem(
                 key = "persona:MASTER:user.x",
                 value = "old",
-                personaId = "MASTER",
+                personaId = "persona-MASTER",
                 salience = 0.5f,
                 transactionTime = 0L,
             ),
             MemoryItem(
                 key = "persona:MASTER:user.x",
                 value = "new content",
-                personaId = "MASTER",
+                personaId = "persona-MASTER",
                 salience = 0.9f,
                 transactionTime = 0L,
             ),
@@ -267,7 +267,7 @@ class MuseMemoryBackendTest {
         coEvery { repo.retrieve(any(), any()) } returns MemoryItem(
             key = "persona:MASTER:x",
             value = "x",
-            personaId = "MASTER",
+            personaId = "persona-MASTER",
             transactionTime = 0L,
         )
         coEvery { repo.edit(any(), any(), any(), any()) } returns false
@@ -329,7 +329,7 @@ class MuseMemoryBackendTest {
         // 验证 repo.store(personaId="WORK", key="persona:WORK:tasks.todo", ...)
         coVerify {
             repo.store(
-                personaId = "WORK",
+                personaId = "persona-WORK",
                 key = "persona:WORK:tasks.todo",
                 value = any(),
                 salience = any(),
@@ -389,7 +389,7 @@ class MuseMemoryBackendTest {
 
         coVerify {
             repo.store(
-                personaId = "MASTER",
+                personaId = "persona-MASTER",
                 key = "persona:MASTER:user.x",
                 value = any(),
                 salience = any(),
@@ -474,7 +474,7 @@ class MuseMemoryBackendTest {
             com.muse.protocol.MemoryItem(
                 key = "persona:MASTER:user.x",
                 value = "x",
-                personaId = "MASTER",
+                personaId = "persona-MASTER",
                 salience = 0.5f,
                 transactionTime = 0L,
                 entryUuid = "hongyuan-uuid",
@@ -511,7 +511,7 @@ class MuseMemoryBackendTest {
             com.muse.protocol.MemoryItem(
                 key = "persona:MASTER:user.x",
                 value = "x",
-                personaId = "MASTER",
+                personaId = "persona-MASTER",
                 transactionTime = 0L,
                 linksJson = "not-valid-json{",
                 entitiesJson = "[broken",
@@ -533,7 +533,7 @@ class MuseMemoryBackendTest {
             com.muse.protocol.MemoryItem(
                 key = "persona:MASTER:user.x",
                 value = "x",
-                personaId = "MASTER",
+                personaId = "persona-MASTER",
                 transactionTime = 0L,
                 decay = 1.5f,  // 越界
             )
@@ -549,7 +549,7 @@ class MuseMemoryBackendTest {
             com.muse.protocol.MemoryItem(
                 key = "persona:MASTER:user.x",
                 value = "x",
-                personaId = "MASTER",
+                personaId = "persona-MASTER",
                 transactionTime = 0L,
                 trustStatus = "FOO",  // 不在合法枚举
             )

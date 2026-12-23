@@ -179,17 +179,24 @@ override suspend fun storeEntry(entry: MemoryEntry): StoreResult {
      * namespace → personaId
      *
      * namespace 格式:`persona:{MASTER|WORK|LIFE|PRIVATE}:...`
-     * 第一段是 tier,第二段是 personaId,后续是 scope
-     * 例:`persona:MASTER:user.profile` → personaId = "MASTER"
-     * 例:`persona:WORK:tasks` → personaId = "WORK"
+     * 第一段是 tier,第二段是人格类型,后续是 scope
+     * 例:`persona:MASTER:user.profile` → personaId = "persona-MASTER"
+     * 例:`persona:WORK:tasks` → personaId = "persona-WORK"
      *
-     * Muse 现有 MemoryItemRepository.store(personaId, key, ...) 要求
-     * personaId 是独立字段,namespace 整体作为 key
+     * ⚠️ 2026-12-23 修复:此前返回 `"MASTER"`,与 `Persona.id` /
+     * `FastPathBackend.personaKey()` 使用的 `"persona-MASTER"` 不一致 ——
+     * 同一张 memory_items 表里出现两套 persona_id,经基座入口与 FastPath
+     * 互相读不到对方写入的记忆。现统一以 `Persona.id` 口径为准。
      */
     private fun parsePersonaId(namespace: String): String {
-        // 取第二段(去掉 "persona:" 前缀)
-        val stripped = namespace.removePrefix("persona:")
-        return stripped.substringBefore(':', "MASTER")
+        if (!namespace.startsWith("persona:")) return DEFAULT_PERSONA_ID
+        val type = namespace.removePrefix("persona:").substringBefore(':', "MASTER")
+        return "persona-$type"
+    }
+
+    private companion object {
+        /** 与 PersonaRepository.ensureDefaultMaster() 的 MASTER id 保持一致 */
+        private const val DEFAULT_PERSONA_ID = "persona-MASTER"
     }
 
 /**

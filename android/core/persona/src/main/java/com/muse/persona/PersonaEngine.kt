@@ -22,10 +22,12 @@
 
 package com.muse.persona
 
+import android.content.Context
 import android.util.Log
 import com.muse.memory.repo.PersonaRepository
 import com.muse.protocol.Persona
 import com.muse.protocol.PersonaType
+import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -40,6 +42,7 @@ class PersonaEngine @Inject constructor(
     private val personaRepository: PersonaRepository,
     /** M4.5-C: PRIVATE persona 真 X25519 keypair 生成 + 私钥持久化 */
     private val personaKeyStore: PersonaKeyStore,
+    @ApplicationContext private val context: Context,
 ) {
 
     private val _state = MutableStateFlow<PersonaState>(PersonaState.Loading)
@@ -49,23 +52,28 @@ class PersonaEngine @Inject constructor(
     /** 当前活跃人格快照(可能为 null 当 Loading) */
     suspend fun active(): Persona? = (_state.value as? PersonaState.Active)?.persona
 
+    private val prefs by lazy {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    }
+
     /**
-     * 启动时调一次:确保 MASTER 已存在 + 加载为活跃人格
-     *
-     * Phase C 实现:首次启动用 MASTER,后续启动回放"上次活跃 persona"(Phase D 加 DataStore 持久化)
-     * 当前简化:总是用 MASTER(避免 Phase C 引入 DataStore 复杂度)
+     * 启动时调一次:确保 MASTER 已存在 + 恢复上次活跃人格(无记录时回落 MASTER)
      */
     suspend fun ensureInitialized(): Result<Persona> {
         return runCatching {
             // 1. 确保默认 MASTER 存在
             personaRepository.ensureDefaultMaster()
 
-            // 2. 读取 MASTER 作为初始活跃 persona
-            val master = personaRepository.getByType(PersonaType.MASTER)
+            // 2. 读取上次活跃人格;记录不存在或目标人格已被删除时回落 MASTER
+            val savedType = prefs.getString(KEY_ACTIVE_TYPE, null)
+                ?.let { runCatching { PersonaType.valueOf(it) }.getOrNull() }
+            val active = savedType
+                ?.let { personaRepository.getByType(it) }
+                ?: personaRepository.getByType(PersonaType.MASTER)
                 ?: throw IllegalStateException("MASTER 人格初始化失败(ensureDefaultMaster 已执行)")
 
-            _state.value = PersonaState.Active(master)
-            master
+            _state.value = PersonaState.Active(active)
+            active
         }.onFailure { e ->
             _state.value = PersonaState.Error("初始化失败: ${e.message ?: e::class.java.simpleName}")
         }
@@ -112,6 +120,7 @@ class PersonaEngine @Inject constructor(
             personaRepository.upsert(updated)
 
             _state.value = PersonaState.Active(updated)
+            prefs.edit().putString(KEY_ACTIVE_TYPE, target.name).apply()
             updated
         }.onFailure { e ->
             // 保留前一个状态,不覆盖为 Error(切换失败 ≠ 引擎崩溃)
@@ -170,5 +179,7 @@ class PersonaEngine @Inject constructor(
 
     companion object {
         private const val TAG = "PersonaEngine"
+        private const val PREFS_NAME = "muse_active_persona"
+        private const val KEY_ACTIVE_TYPE = "active_type"
     }
 }

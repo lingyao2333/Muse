@@ -60,6 +60,8 @@ fun SettingsScreen(
     onNavigateToModelSettings: () -> Unit = {},
     // 2026-09-28: 鸿元基座推理状态页("基座 SDK"行进入)
     onNavigateToInferenceStatus: () -> Unit = {},
+    // 2026-12-23(B4): RSI 建议审阅屏
+    onNavigateToRsiSuggestions: () -> Unit = {},
 ) {
     val sdkVersion by viewModel.sdkVersion.collectAsState()
     val activePersona by viewModel.activePersona.collectAsState()
@@ -268,6 +270,16 @@ fun SettingsScreen(
                                 checked = rsiEnabled,
                                 onCheckedChange = { viewModel.setRsiEnabled(it) },
                             )
+                        },
+                    )
+                    MuseSettingRow(
+                        label = "RSI 建议",
+                        value = "查看并审阅",
+                        showDivider = true,
+                        trailing = {
+                            Button(onClick = onNavigateToRsiSuggestions) {
+                                Text("查看建议")
+                            }
                         },
                     )
                     if (rsiEnabled) {

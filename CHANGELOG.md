@@ -6,6 +6,22 @@
 
 ## [Unreleased]
 
+### 🔧 Sprint 62 — Android 缺口修复包(2026-12-23)
+
+**发布阻塞 A1**:`MUSE_CLOUD_BASE_URL` 改为 `-PmuseCloudBaseUrl` 可覆盖(默认 debug `http://localhost:8443/` / release `https://115.191.42.13/`);版本号支持 `-PmuseVersionCode` / `-PmuseVersionName`(默认 `2` / `0.2.0`)。
+
+**功能保留项**
+- **B5 推理路由接基座**:新增 `DualModelDecider` + `DualModelModule`, `InferenceRouter.decide()` 改调 `HongyuanSDK_DualModelDecide`(断网/PRIVATE 硬约束仍先行强制,异常回落本地启发式)。
+- **B4 RSI 建议审阅**:`RsiSuggestionService` / `RsiSuggestionsViewModel` / `RsiSuggestionsScreen`,设置页新增「查看建议」入口,支持列表刷新与接受;补 `RsiSuggestionServiceTest` 4 用例。
+- **B1 插件验签公钥**:生成正式 ed25519 密钥对,公钥 pin 到 `HostApiModule`(`17b223eb…823e`);私钥存 gitignored `secrets/`;新增 `android/scripts/PluginSigning.java`(keygen/sign)。
+- **B2 联系人分析**:按 owner 2026-12-23 决定暂不使用云端模型,保持手动填写模式(云端实现未保留)。
+
+**记忆模块 4.2**
+- 统一 `persona_id` 口径:`MuseMemoryBackend.parsePersonaId` 输出 `persona-<TYPE>`,与 `Persona.id` / `FastPathBackend.personaKey` 一致。
+- 重启恢复上次活跃人格:`PersonaEngine` 持久化 `muse_active_persona`(SharedPreferences),新增恢复单测。
+
+**验证**:`:app:assembleDebug` + `testDebugUnitTest` 通过;`:core:memory` / `:core:persona` / `:core:inference` / `:feature:settings` 单测通过;插件签名工具用临时 manifest 实测通过。
+
 ### ☁️ Sprint 57 — 云端档回归:基座直连 BYO(用户自填 key + 确认模型名)(owner 决策)(2026-09-29)
 
 **owner 决策链**:三模型架构叙事澄清(online LLM 在基座 v40 设计中是 **primary 主力**而非兜底,"cache → 端侧 → 云端"是降级链顺序)→ **GAP-1.5 基座直连**方案取代 MuseCloud 转发 → key 来源拍板"用户手动填写 + 确认好模型名称"。与 Sprint 55 删除的 MuseRemoteProvider(MuseCloud 透明代理)本质不同:**推理流量设备直连厂商,MuseCloud 全程不参与**。

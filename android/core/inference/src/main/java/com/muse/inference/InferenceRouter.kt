@@ -17,6 +17,9 @@
 package com.muse.inference
 
 import com.hongyuan.sdk.v45.HybridRemoteException
+import com.muse.protocol.hongyuan.ComplexityLevel
+import com.muse.protocol.hongyuan.DualModelQuery
+import com.muse.protocol.hongyuan.Strategy
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import javax.inject.Inject
@@ -26,6 +29,7 @@ import javax.inject.Singleton
 class InferenceRouter @Inject constructor(
     private val fastPath: FastPathBackend,
     private val orchestrationPath: OrchestrationPathBackend,
+    private val dualModelDecider: DualModelDecider,
 ) {
 
     /**
@@ -54,28 +58,55 @@ class InferenceRouter @Inject constructor(
     }
 
     /**
-     * 决策表(公开方法,便于测试 + UI 调试)
+     * 决策入口(公开方法,便于测试 + UI 调试)
      *
-     * GAP-5:等鸿元 v45.3+ 暴露 HongyuanSDK_DualModelDecide C-ABI 后,
-     * 此方法改为调 `HongyuanDualModelClient.decide()` 拿 strategy,
-     * 硬编码规则删除,鸿元 rule_engine.go 自动接管
-     * (8 类规则 × 6 类意图 × 4 级隐私 × 5 种策略)。
-     * 详见 docs/Hongyuan-CABI-gaps.md §缺口 5。
-     * Workaround grep 锚点: `GAP-5` 出现于此。
+     * 2026-12-23(B5):改为调基座 `HongyuanSDK_DualModelDecide`
+     * (8 类规则 × 6 类意图 × 4 级隐私 × 5 种策略)作为策略来源;
+     * 断网 / PRIVATE 两条硬约束仍由 Muse 端先行强制,不允许被基座放宽;
+     * 基座不可用或异常时回落到本地启发式规则。
      */
-    fun decide(request: InferenceRequest): InferencePath {
+    suspend fun decide(request: InferenceRequest): InferencePath {
+        // 硬约束 1: 断网强制 fast_path
+        if (request.isOffline) return InferencePath.FAST_PATH
+        // 硬约束 2: PRIVATE 强制 fast_path(端侧推理,数据不出设备)
+        if (request.personaType == com.muse.protocol.PersonaType.PRIVATE) return InferencePath.FAST_PATH
+
+        val decision = runCatching {
+            dualModelDecider.decide(
+                DualModelQuery(
+                    queryText = request.input,
+                    personaJson = """{"personaType":"${request.personaType.name}"}""",
+                    cloudEnabled = false,
+                    isOffline = request.isOffline,
+                    requiresMemory = request.requiresMemory,
+                    requiresTools = request.requiresTools,
+                )
+            )
+        }.getOrNull()
+
+        if (decision == null) return fallbackDecide(request)
+
+        // 基座判定仅离线 → 强制本地快速路径
+        if (decision.strategy == Strategy.OFFLINE_ONLY) return InferencePath.FAST_PATH
+
         val complexity = request.complexity ?: Complexity.estimate(request.input)
+        return if (decision.complexity == ComplexityLevel.COMPLEX ||
+            complexity == Complexity.COMPLEX ||
+            request.requiresTools
+        ) {
+            InferencePath.ORCHESTRATION_PATH
+        } else {
+            InferencePath.FAST_PATH
+        }
+    }
 
-        return when {
-            // 规则 1: 断网强制 fast_path
-            request.isOffline -> InferencePath.FAST_PATH
-
-            // 规则 2: PRIVATE 强制 fast_path(端侧推理,数据不出设备)
-            request.personaType == com.muse.protocol.PersonaType.PRIVATE -> InferencePath.FAST_PATH
-
-            // 规则 3: 其余按复杂度/工具需求分流
-            complexity == Complexity.COMPLEX || request.requiresTools -> InferencePath.ORCHESTRATION_PATH
-            else -> InferencePath.FAST_PATH
+    /** 基座不可用时的本地启发式兜底 */
+    private fun fallbackDecide(request: InferenceRequest): InferencePath {
+        val complexity = request.complexity ?: Complexity.estimate(request.input)
+        return if (complexity == Complexity.COMPLEX || request.requiresTools) {
+            InferencePath.ORCHESTRATION_PATH
+        } else {
+            InferencePath.FAST_PATH
         }
     }
 

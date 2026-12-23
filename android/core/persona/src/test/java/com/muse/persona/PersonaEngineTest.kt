@@ -54,11 +54,15 @@ class PersonaEngineTest {
 
     private val personaRepo = mockk<PersonaRepository>(relaxed = false)
     private val personaKeyStore = mockk<PersonaKeyStore>(relaxed = false)
-    private val engine = PersonaEngine(personaRepo, personaKeyStore)
+    private val context: android.content.Context =
+        org.robolectric.RuntimeEnvironment.getApplication()
+    private val engine = PersonaEngine(personaRepo, personaKeyStore, context)
 
     @org.junit.Before
     fun resetMocks() {
         io.mockk.clearMocks(personaRepo, personaKeyStore)
+        context.getSharedPreferences("muse_active_persona", android.content.Context.MODE_PRIVATE)
+            .edit().clear().commit()
     }
 
     /**
@@ -206,6 +210,31 @@ class PersonaEngineTest {
         assertArrayEquals(fakePk, pubKey)
         // PersonaKeyStore 必须被以正确的 personaId 调用
         coVerify(exactly = 1) { personaKeyStore.getOrCreate("persona-PRIVATE") }
+    }
+
+    /**
+     * 用例:重启后恢复上次活跃人格(而不是固定回落 MASTER)
+     */
+    @Test
+    fun `ensureInitialized restores last active persona after restart`() = runTest {
+        val work = Persona(
+            id = "persona-WORK",
+            type = PersonaType.WORK,
+            name = "Work",
+            createdAt = 1L,
+            updatedAt = 1L,
+            allowSilentDrift = false,
+            publicKeyX25519 = null,
+        )
+        context.getSharedPreferences("muse_active_persona", android.content.Context.MODE_PRIVATE)
+            .edit().putString("active_type", PersonaType.WORK.name).commit()
+        coEvery { personaRepo.ensureDefaultMaster() } returns false
+        coEvery { personaRepo.getByType(PersonaType.WORK) } returns work
+
+        val result = engine.ensureInitialized()
+
+        assertTrue("ensureInitialized should succeed, got ${result.exceptionOrNull()}", result.isSuccess)
+        assertEquals(PersonaType.WORK, result.getOrNull()?.type)
     }
 }
 
