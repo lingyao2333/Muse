@@ -92,10 +92,21 @@ fun createDualModelClient(config: V45Config = V45Config()): HongyuanDualModelCli
                 config.libPath,
                 HongyuanV45Native::class.java,
             )
-            val estimator = PrivacyLevelEstimator { query, _ ->
-                config.privacyEstimator(query)
+            // 2026-12-23 修复:此前忽略 personaType,PRIVATE 人格被默认 lambda 算成 1。
+            // 取自定义 estimator 与默认人格策略的较大值,保证 PRIVATE 恒为 3。
+            val estimator = PrivacyLevelEstimator { query, personaType ->
+                maxOf(
+                    config.privacyEstimator(query),
+                    DefaultPrivacyLevelEstimator.estimate(query, personaType),
+                )
             }
-            JnaHongyuanDualModelClient(native, config.handle, estimator)
+            // 2026-12-23 修复:config.handle=0 时 C-ABI 返回 "error: ..." 被当 JSON 解析失败。
+            // 与 HybridDispatcherClient 同款:自行 HongyuanSDK_New 拿真实 handle。
+            val handle = if (config.handle != 0L) config.handle else {
+                native.HongyuanSDK_New(apiKey = "", baseURL = "")
+            }
+            check(handle != 0L) { "HongyuanSDK_New 失败,无法获取 handle" }
+            JnaHongyuanDualModelClient(native, handle, estimator)
         }
     }
 }

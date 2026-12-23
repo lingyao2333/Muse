@@ -122,5 +122,5 @@ object HostApiModule {
  * 签名流程:`java android/scripts/PluginSigning.java sign <artifact> <keyfile> <manifest.json>`。
  * 替换/轮换公钥时必须同步重新签名所有已分发插件。
  */
-private const val PLUGIN_PINNED_PUBKEY_HEX =
+const val PLUGIN_PINNED_PUBKEY_HEX =
     "17b223ebdfc2f2a351e7ea97f76ec2fa16d58a32f7446eb2669507b0d41b823e"
