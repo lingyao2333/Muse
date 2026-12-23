@@ -56,6 +56,10 @@ data class ByoCloudForm(
     val testing: Boolean = false,
     val testPassed: Boolean = false,
     val testMessage: String? = null,
+    // 2026-12-23:对齐 Ghost Job「获取模型列表」
+    val fetchingModels: Boolean = false,
+    val modelOptions: List<String> = emptyList(),
+    val modelFetchMessage: String? = null,
 )
 
 @HiltViewModel
@@ -172,7 +176,8 @@ class ModelSettingsViewModel @Inject constructor(
 
     private val _byoForm = MutableStateFlow(
         ByoCloudForm(
-            vendor = byoStore.config.value.vendor,
+            // 未配置时默认 OpenAI 兼容:只需填 端点 URL + API Key + 模型名 三项即可直连
+            vendor = byoStore.config.value.vendor.ifBlank { "openai-compat" },
             model = byoStore.config.value.model,
             address = byoStore.config.value.address,
             enabled = byoStore.config.value.enabled,
@@ -187,6 +192,76 @@ class ModelSettingsViewModel @Inject constructor(
 
     fun consumeToast() { toastFlow.value = null }
 
+    private val modelListClient = CloudModelListClient()
+
+    /** 端点 URL 归一化 + 厂商默认值(DeepSeek 可留空) */
+    private fun resolveBaseUrl(f: ByoCloudForm): String {
+        val raw = CloudModelListClient.normalizeBaseUrl(f.address)
+        if (raw.isNotBlank()) return raw
+        return when (f.vendor) {
+            "deepseek" -> "https://api.deepseek.com/v1"
+            else -> ""
+        }
+    }
+
+    private fun requireBaseUrl(f: ByoCloudForm): Boolean =
+        f.vendor != "openai-compat" && f.vendor != "ollama" || f.address.isNotBlank()
+
+    /** 对齐 Ghost Job「获取模型列表」:GET {baseURL}/models,成功后可选模型 */
+    fun fetchByoModels() {
+        val f = _byoForm.value
+        val base = resolveBaseUrl(f)
+        if (base.isBlank()) {
+            updateByo {
+                it.copy(
+                    fetchingModels = false,
+                    modelOptions = emptyList(),
+                    modelFetchMessage = "✗ 请先填写端点 URL",
+                )
+            }
+            return
+        }
+        val key = f.apiKeyInput.ifBlank { byoStore.loadApiKey().orEmpty() }
+        if (f.vendor != "ollama" && key.isBlank()) {
+            updateByo {
+                it.copy(
+                    fetchingModels = false,
+                    modelOptions = emptyList(),
+                    modelFetchMessage = "✗ 请先填写 API Key",
+                )
+            }
+            return
+        }
+        updateByo {
+            it.copy(fetchingModels = true, modelOptions = emptyList(), modelFetchMessage = null)
+        }
+        viewModelScope.launch {
+            runCatching { modelListClient.fetchModels(base, key) }
+                .onSuccess { list ->
+                    updateByo {
+                        it.copy(
+                            fetchingModels = false,
+                            modelOptions = list,
+                            modelFetchMessage = if (list.isEmpty()) {
+                                "接口未返回模型列表,请手动填写模型名"
+                            } else {
+                                "✓ 获取到 ${list.size} 个模型,点下方选择"
+                            },
+                        )
+                    }
+                }
+                .onFailure { e ->
+                    updateByo {
+                        it.copy(
+                            fetchingModels = false,
+                            modelOptions = emptyList(),
+                            modelFetchMessage = "✗ 获取失败: ${e.message}",
+                        )
+                    }
+                }
+        }
+    }
+
     /** 保存 BYO 配置(启用状态不变;保存即作废注册,下次使用重新注册) */
     fun saveByoConfig() {
         val f = _byoForm.value
@@ -194,10 +269,27 @@ class ModelSettingsViewModel @Inject constructor(
             toastFlow.value = "✗ 厂商与模型名必填"
             return
         }
-        val cfg = ByoCloudConfig(vendor = f.vendor, model = f.model, address = f.address, enabled = f.enabled)
+        if (!requireBaseUrl(f)) {
+            toastFlow.value = "✗ 该厂商需填写端点 URL"
+            return
+        }
+        val cfg = ByoCloudConfig(
+            vendor = f.vendor,
+            model = f.model,
+            address = resolveBaseUrl(f),
+            enabled = f.enabled,
+        )
         byoStore.save(cfg, f.apiKeyInput.ifBlank { null })  // 输入为空 = 保留已存 key
         remoteProvider.invalidateRegistration()
-        updateByo { it.copy(hasKey = byoStore.hasApiKey(), apiKeyInput = "", testPassed = false, testMessage = null) }
+        updateByo {
+            it.copy(
+                address = cfg.address,
+                hasKey = byoStore.hasApiKey(),
+                apiKeyInput = "",
+                testPassed = false,
+                testMessage = null,
+            )
+        }
         toastFlow.value = "✓ 云端配置已保存(key 仅存本机 Keystore)"
     }
 
@@ -208,16 +300,21 @@ class ModelSettingsViewModel @Inject constructor(
             updateByo { it.copy(testPassed = false, testMessage = "厂商与模型名必填") }
             return
         }
+        if (!requireBaseUrl(f)) {
+            updateByo { it.copy(testPassed = false, testMessage = "该厂商需填写端点 URL") }
+            return
+        }
         if (f.vendor != "ollama" && f.apiKeyInput.isBlank() && !f.hasKey) {
             updateByo { it.copy(testPassed = false, testMessage = "请先填写 API Key") }
             return
         }
+        val base = resolveBaseUrl(f)
         byoStore.save(
-            ByoCloudConfig(vendor = f.vendor, model = f.model, address = f.address, enabled = f.enabled),
+            ByoCloudConfig(vendor = f.vendor, model = f.model, address = base, enabled = f.enabled),
             f.apiKeyInput.ifBlank { null },
         )
         remoteProvider.invalidateRegistration()
-        updateByo { it.copy(testing = true, testPassed = false, testMessage = null) }
+        updateByo { it.copy(address = base, testing = true, testPassed = false, testMessage = null) }
         viewModelScope.launch {
             val result = remoteProvider.testConnection()
             updateByo {

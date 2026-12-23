@@ -54,6 +54,8 @@ dependencies {
     debugImplementation(libs.androidx.compose.ui.tooling)
     debugImplementation(libs.androidx.compose.ui.tooling.preview)
     implementation(libs.kotlinx.coroutines.android)
+    // 云端 BYO「获取模型列表」GET {baseURL}/models
+    implementation(libs.okhttp)
 
     // Hilt(Phase D 接入 ViewModel)
     implementation(libs.hilt.android)
@@ -67,6 +69,7 @@ dependencies {
     // A 步(2026-09-10): LoginViewModelTest — mockk + Robolectric
     testImplementation(libs.junit)
     testImplementation(libs.mockk)
+    testImplementation(libs.okhttp.mockwebserver)
     testImplementation(libs.kotlinx.coroutines.test)
     testImplementation(libs.robolectric)
     testImplementation(libs.androidx.test.core)
