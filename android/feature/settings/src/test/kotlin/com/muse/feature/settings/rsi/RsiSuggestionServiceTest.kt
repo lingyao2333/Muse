@@ -62,7 +62,7 @@ class RsiSuggestionServiceTest {
             mockClient.acceptSuggestion(match { it.contains(""""suggestion_id":"cand-1"""") })
         }
         coVerify(exactly = 1) {
-            memoryRepo.storeSystem("system:rsi.accepted.cand-1", any(), any(), any())
+            memoryRepo.storeSystem("system:rsi:accepted.cand-1", any(), any(), any())
         }
     }
 

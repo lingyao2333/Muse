@@ -22,18 +22,23 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -86,6 +91,8 @@ fun SettingsScreen(
                 is SettingsViewModel.Event.RsiTriggered ->
                     if (event.ok) "✓ 鸿元 RSI 已触发 (${event.status})"
                     else "✗ 鸿元 RSI 失败: ${event.status}"
+                is SettingsViewModel.Event.MemoriesCleared -> "✓ 已清空 ${event.count} 条本地记忆"
+                is SettingsViewModel.Event.ClearFailed -> "✗ 清空失败: ${event.message}"
             }
             Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
         }
@@ -247,10 +254,27 @@ fun SettingsScreen(
             item {
                 MuseSettingCard(title = "危险操作", titleColor = MaterialTheme.colorScheme.error) {
                     Spacer(Modifier.height(4.dp))
+                    var showClearConfirm by remember { mutableStateOf(false) }
                     MuseDestructiveButton(
-                        text = "一键导出 / 清空本地数据",
-                        onClick = { /* TODO: 实际清空 */ },
+                        text = "清空全部本地记忆",
+                        onClick = { showClearConfirm = true },
                     )
+                    if (showClearConfirm) {
+                        AlertDialog(
+                            onDismissRequest = { showClearConfirm = false },
+                            title = { Text("清空全部本地记忆?") },
+                            text = { Text("将删除所有人格与 system 的全部记忆(含人格画像),不可恢复。") },
+                            confirmButton = {
+                                TextButton(onClick = {
+                                    viewModel.clearAllMemories()
+                                    showClearConfirm = false
+                                }) { Text("确认清空", color = MaterialTheme.colorScheme.error) }
+                            },
+                            dismissButton = {
+                                TextButton(onClick = { showClearConfirm = false }) { Text("取消") }
+                            },
+                        )
+                    }
                     Spacer(Modifier.height(8.dp))
                     MuseDestructiveButton(
                         text = "退出当前账户",

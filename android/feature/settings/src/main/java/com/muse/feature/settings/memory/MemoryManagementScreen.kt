@@ -182,7 +182,7 @@ fun MemoryManagementScreen(
         AlertDialog(
             onDismissRequest = { showClearConfirm = false },
             title = { Text("清空当前人格记忆?") },
-            text = { Text("将删除 ${activeType.name} 作用域下全部记忆,不可恢复。") },
+            text = { Text("将删除 ${activeType.name} 作用域下全部记忆(保留人格画像),不可恢复。") },
             confirmButton = {
                 TextButton(onClick = {
                     viewModel.clearAll()

@@ -53,9 +53,15 @@ class MemoryCryptoPrivateKeyTest {
         val writer = newCrypto()
         val stored = writer.encryptIfNeeded("persona:PRIVATE:user.secret", "secret")
 
-        // 只有共享 IKM、没有独立 IKM → 读不到原文
+        // 只有共享 IKM、没有独立 IKM → 显式失败(不回显密文原文)
         val sharedOnly = MemoryCrypto().apply { provideIkm(sharedIkm) }
-        assertEquals(stored, sharedOnly.decryptIfNeeded("persona:PRIVATE:user.secret", stored))
+        var missingKeyFailed = false
+        try {
+            sharedOnly.decryptIfNeeded("persona:PRIVATE:user.secret", stored)
+        } catch (e: IllegalStateException) {
+            missingKeyFailed = true
+        }
+        assertTrue("missing private key must throw, not return ciphertext", missingKeyFailed)
 
         // 错误的独立 IKM → GCM 校验失败
         val wrongPrivate = MemoryCrypto().apply {
@@ -69,6 +75,18 @@ class MemoryCryptoPrivateKeyTest {
             failed = true
         }
         assertTrue("wrong private key must fail GCM auth", failed)
+    }
+
+    @Test
+    fun `PRIVATE write without independent key is rejected instead of falling back to shared v2`() {
+        val crypto = MemoryCrypto().apply { provideIkm(sharedIkm) }
+        var failed = false
+        try {
+            crypto.encryptIfNeeded("persona:PRIVATE:user.secret", "secret")
+        } catch (e: IllegalStateException) {
+            failed = true
+        }
+        assertTrue("PRIVATE encrypt must require independent key", failed)
     }
 
     @Test

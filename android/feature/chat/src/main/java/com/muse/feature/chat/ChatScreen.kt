@@ -14,6 +14,8 @@ package com.muse.feature.chat
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -642,6 +644,7 @@ private fun ChatInputBar(
     onToggleRecord: () -> Unit = {},
     onRemoveAttachment: () -> Unit = {},
 ) {
+    var showEmojiPanel by remember { mutableStateOf(false) }
     Surface(
         color = MaterialTheme.colorScheme.surface,
         tonalElevation = 3.dp,
@@ -697,6 +700,25 @@ private fun ChatInputBar(
                 Spacer(Modifier.height(6.dp))
             }
 
+            // 2026-12-24:本地表情面板(点击追加到输入框,再点 emoji 按钮收起)
+            if (showEmojiPanel) {
+                val emojis = listOf("😀", "😂", "😊", "👍", "❤️", "🙏", "🎉", "🤔")
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    emojis.forEach { emoji ->
+                        TextButton(
+                            onClick = { onInputChange(input + emoji) },
+                            enabled = !isGenerating && !isLocked,
+                        ) { Text(emoji, style = MaterialTheme.typography.titleMedium) }
+                    }
+                }
+                Spacer(Modifier.height(4.dp))
+            }
+
             // 输入行
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -745,11 +767,18 @@ private fun ChatInputBar(
                         },
                     )
                 }
-                IconButton(onClick = { /* TODO: emoji */ }) {
+                IconButton(
+                    onClick = { showEmojiPanel = !showEmojiPanel },
+                    enabled = !isGenerating && !isLocked,
+                ) {
                     Icon(
                         imageVector = Icons.Outlined.AddReaction,
                         contentDescription = "表情",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        tint = if (showEmojiPanel) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
                     )
                 }
                 Spacer(Modifier.width(4.dp))

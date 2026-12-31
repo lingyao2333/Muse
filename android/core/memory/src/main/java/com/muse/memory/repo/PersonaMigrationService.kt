@@ -31,6 +31,8 @@ data class PersonaMigrationResult(
 class PersonaMigrationService @Inject constructor(
     private val memoryRepository: MemoryRepository,
     private val personaRepository: PersonaRepository,
+    /** 记忆 4.2:人格私钥清理扩展(由 core:persona 通过 Hilt 多绑定提供) */
+    private val keyDeleters: Set<@JvmSuppressWildcards PersonaKeyDeleter>,
 ) {
 
     enum class Mode { COPY, MERGE, MIGRATE }
@@ -49,6 +51,11 @@ class PersonaMigrationService @Inject constructor(
         require(type != PersonaType.MASTER) { "MASTER 人格不可擦除" }
         val personaId = MemoryScope.personaId(type)
         val deleted = memoryRepository.clearAll(personaId)
+        // 2026-12-24:同步删除 Persona 行与私钥文件,避免残留可恢复密钥
+        personaRepository.delete(personaId)
+        keyDeleters.forEach { deleter ->
+            runCatching { deleter.delete(personaId) }
+        }
         audit("erase", "${type.name} deleted=$deleted")
         PersonaMigrationResult(deleted = deleted)
     }
@@ -127,8 +134,9 @@ class PersonaMigrationService @Inject constructor(
 
     private suspend fun audit(op: String, detail: String) {
         runCatching {
+            // 2026-12-24:毫秒级同刻多次操作会覆盖,追加 nanoTime 保证审计唯一
             memoryRepository.storeSystem(
-                key = "system:persona.migration.${System.currentTimeMillis()}",
+                key = "system:audit:persona.migration.${System.currentTimeMillis()}_${System.nanoTime()}",
                 value = "人格操作[$op]: $detail",
                 salience = 0.6f,
                 provenance = "persona_migration",

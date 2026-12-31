@@ -95,9 +95,19 @@ class LoRARepository(
             )
 
             val newEntry = LoRAIndexEntry(id = id, info = info)
-            val newEntries = (index.entries + newEntry).takeLast(maxAdapters)
+            val combined = index.entries + newEntry
+            val excess = (combined.size - maxAdapters).coerceAtLeast(0)
+            val dropped = combined.take(excess)
+            val newEntries = combined.drop(excess)
+            // 2026-12-24:超限淘汰时同步删除磁盘文件 + 清理激活引用,避免孤儿文件
+            dropped.forEach { entry ->
+                runCatching { File(entry.info.file).delete() }
+            }
+            val droppedIds = dropped.map { it.id }.toSet()
             index = index.copy(
                 entries = newEntries,
+                activeId = index.activeId?.takeIf { it !in droppedIds },
+                activeByPersona = index.activeByPersona.filterValues { it !in droppedIds },
                 updatedAt = System.nanoTime()
             )
             saveIndex()
@@ -187,6 +197,10 @@ class LoRARepository(
     fun bindPersona(loraId: String, personaId: String): LoRAInfo = lock.withLock {
         val target = index.entries.firstOrNull { it.id == loraId }
             ?: throw IllegalArgumentException("LoRA not found: $loraId")
+        // 2026-12-24:已绑定其他人格时拒绝静默改绑(防跨人格串用)
+        require(target.info.personaId == null || target.info.personaId == personaId) {
+            "LoRA ${target.info.name} 已绑定人格 ${target.info.personaId},不能改绑到 $personaId"
+        }
         val updated = target.info.copy(personaId = personaId)
         index = index.copy(
             entries = index.entries.map { if (it.id == loraId) it.copy(info = updated) else it },
@@ -223,6 +237,10 @@ class LoRARepository(
     fun bindPersonaByFile(file: String, personaId: String): LoRAInfo = lock.withLock {
         val target = index.entries.firstOrNull { it.info.file == file }
             ?: throw IllegalArgumentException("LoRA not found: $file")
+        // 2026-12-24:已绑定其他人格时拒绝静默改绑(防跨人格串用)
+        require(target.info.personaId == null || target.info.personaId == personaId) {
+            "LoRA ${target.info.name} 已绑定人格 ${target.info.personaId},不能改绑到 $personaId"
+        }
         val updated = target.info.copy(personaId = personaId)
         index = index.copy(
             entries = index.entries.map { if (it.id == target.id) it.copy(info = updated) else it },

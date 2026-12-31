@@ -167,12 +167,13 @@ class FastPathBackend @Inject constructor(
         val responseSource: String = (dispatchResult as HybridResponse.Success).source
 
         // 4. 写入对话记忆(记忆 4.1:去重 + 启发式显著度 + 条数受控)
+        // 语音场景 req.input 已是 ASR 转写文本,必须用 req 而非原始 request(占位符)
         val memoryKey = withContext(Dispatchers.IO) {
             runCatching {
                 memoryRepository.storeConversationTurn(
-                    personaId = personaKey(request.personaType),
-                    personaTypeName = request.personaType.name,
-                    userInput = request.input,
+                    personaId = personaKey(req.personaType),
+                    personaTypeName = req.personaType.name,
+                    userInput = req.input,
                     assistantOutput = content,
                 )
             }.getOrNull()
@@ -218,11 +219,10 @@ class FastPathBackend @Inject constructor(
             personaId = personaKey(request.personaType),
             isPrivate = request.personaType == PersonaType.PRIVATE,
             temperature = 0.3f,
-            // 采集层附件:VOICE 时 MuseLocalProvider 会先做本地 ASR 再进 LLM。
-            // 注意 inferStream 自己也构造 HybridRequest(不是复用 infer 的),
-            // 两处都要传,否则流式路径拿不到附件。
-            contentType = request.contentType,
-            attachmentUri = request.attachmentUri,
+            // 采集层附件:VOICE 已在 resolveVoice 阶段转写并清空,这里必须用 req,
+            // 否则流式路径会把原始 VOICE 附件再送进 provider 造成二次 ASR。
+            contentType = req.contentType,
+            attachmentUri = req.attachmentUri,
         )
 
         museHybridDispatcher.dispatchStreamEvents(hybridRequest).collect { ev ->
@@ -234,9 +234,9 @@ class FastPathBackend @Inject constructor(
                     val memoryKey = withContext(Dispatchers.IO) {
                         runCatching {
                             memoryRepository.storeConversationTurn(
-                                personaId = personaKey(request.personaType),
-                                personaTypeName = request.personaType.name,
-                                userInput = request.input,
+                                personaId = personaKey(req.personaType),
+                                personaTypeName = req.personaType.name,
+                                userInput = req.input,
                                 assistantOutput = content,
                             )
                         }.getOrNull()

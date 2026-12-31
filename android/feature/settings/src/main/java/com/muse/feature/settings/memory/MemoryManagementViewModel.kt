@@ -81,9 +81,11 @@ class MemoryManagementViewModel @Inject constructor(
 
     fun clearAll() {
         viewModelScope.launch {
-            val n = runCatching { memoryRepository.clearAll(MemoryScope.personaId(activeType.value)) }
-                .getOrDefault(0)
-            _message.value = "✓ 已清空 $n 条记忆"
+            // 2026-12-24:清空记忆保留人格画像(profile.*),避免误删用户确认过的画像
+            val n = runCatching {
+                memoryRepository.clearAll(MemoryScope.personaId(activeType.value), keepProfile = true)
+            }.getOrDefault(0)
+            _message.value = "✓ 已清空 $n 条记忆(保留人格画像)"
         }
     }
 

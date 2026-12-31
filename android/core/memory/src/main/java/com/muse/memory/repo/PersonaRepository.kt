@@ -79,10 +79,11 @@ class PersonaRepository @Inject constructor(
     }
 
     /**
-     * M4.5-C 一次性迁移:扫所有 PRIVATE persona,把 publicKeyX25519 = 32B 0
-     * 占位清掉(置 null),让 Persona.init { require(... != null) } 不再误过。
-     * 真实 keypair 由 PersonaEngine.createPersona(PRIVATE) 在用户首次切换
-     * 时按需生成(写入 PersonaKeyStore)。
+     * M4.5-C 一次性迁移:扫所有 PRIVATE persona,清理旧 M2-C 留下的 32B 0 占位公钥。
+     *
+     * 2026-12-24 修复:此前置 null 会让 Persona.init(PRIVATE 公钥非空)在读取时直接抛异常;
+     * 现改为删除该非法行,由 PersonaEngine.createPersona(PRIVATE) 按需重建真 keypair
+     * (persona_id 固定为 persona-PRIVATE,已有记忆不受影响)。
      *
      * 幂等:每次启动都跑,但只对仍为 32B 0 的行生效。
      */
@@ -90,8 +91,8 @@ class PersonaRepository @Inject constructor(
         val all = personaDao.getAllOnce()
         for (e in all) {
             if (e.publicKeyX25519 != null && e.publicKeyX25519.size == 32 && e.publicKeyX25519.all { it == 0.toByte() }) {
-                Log.w(TAG, "M4.5-C migration: clearing 32B-0 placeholder for persona ${e.id}")
-                personaDao.upsert(e.copy(publicKeyX25519 = null))
+                Log.w(TAG, "M4.5-C migration: removing invalid 32B-0 placeholder persona ${e.id}")
+                personaDao.deleteById(e.id)
             }
         }
     }

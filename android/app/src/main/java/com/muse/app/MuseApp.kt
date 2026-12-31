@@ -110,7 +110,7 @@ class MuseApp : Application() {
                 privateMemoryKeyProvider.ensureProvided()
                 Log.i(TAG, "记忆 4.2: PRIVATE 独立记忆密钥已注入 MemoryCrypto")
             } catch (e: Throwable) {
-                Log.w(TAG, "记忆 4.2: PRIVATE 独立密钥加载失败,PRIVATE 写入暂退化为 v2: ${e.message}")
+                Log.e(TAG, "记忆 4.2: PRIVATE 独立密钥加载失败,PRIVATE 记忆将不可用(不降级共享密钥): ${e.message}", e)
             }
         }
 

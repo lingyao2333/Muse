@@ -137,11 +137,11 @@ class MemoryCrypto @Inject constructor() {
     fun encryptIfNeeded(memoryKey: String, value: String): String {
         if (!shouldEncrypt(memoryKey)) return value
         if (isPrivateKey(memoryKey)) {
-            val privateKey = privateIkm
-            if (privateKey != null) {
-                return encryptImpl(memoryKey, value, privateKey, CIPHER_VERSION_V3, HKDF_INFO_PRIVATE)
+            // 2026-12-24:PRIVATE 必须用独立密钥,缺失时显式失败,禁止静默降级为共享 v2
+            val privateKey = checkNotNull(privateIkm) {
+                "PRIVATE 独立记忆密钥未就绪,拒绝用共享密钥加密"
             }
-            // 独立密钥尚未注入(启动窗口):退化为共享 v2,不落明文
+            return encryptImpl(memoryKey, value, privateKey, CIPHER_VERSION_V3, HKDF_INFO_PRIVATE)
         }
         val masterKey = ikm ?: PLACEHOLDER_IKM
         val prefix = if (ikm != null) CIPHER_VERSION_V2 else CIPHER_VERSION_V1
@@ -154,7 +154,10 @@ class MemoryCrypto @Inject constructor() {
     fun decryptIfNeeded(memoryKey: String, stored: String): String {
         return when {
             stored.startsWith(CIPHER_VERSION_V3) -> {
-                val privateKey = privateIkm ?: return stored  // 没独立 IKM → v3 数据读不到,fallback 原值
+                // 2026-12-24:缺独立密钥时显式失败,不把密文原文当明文回给 UI/prompt
+                val privateKey = checkNotNull(privateIkm) {
+                    "PRIVATE 独立记忆密钥未就绪,无法解密 v3 记忆"
+                }
                 decryptImpl(memoryKey, stored.removePrefix(CIPHER_VERSION_V3), privateKey, HKDF_INFO_PRIVATE)
             }
             stored.startsWith(CIPHER_VERSION_V2) -> {

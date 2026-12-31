@@ -281,8 +281,9 @@ class ChatViewModel @Inject constructor(
                 )
 
                 // 2) 调推理(流式:Sprint 59 C4,云端档增量输出;cache/local 单发统一成流事件)
-                // 采集层阶段:附件尚未接入推理,先用可读占位进 prompt。
-                // 后续接 mmproj / ASR 时替换为真实多模态输入,此处不改调用方签名。
+                // 附件通过 attachmentUri + contentType 传给推理层:
+                //   - 图片走 mmproj 视觉投影器,语音走本地 ASR 转写
+                //   - inferenceInput 里的占位标记仅用于历史消息展示,推理层会剥掉
                 val inferenceInput = when {
                     attachment == null -> body
                     attachment.kind == AttachmentKind.IMAGE && text.isNotEmpty() ->

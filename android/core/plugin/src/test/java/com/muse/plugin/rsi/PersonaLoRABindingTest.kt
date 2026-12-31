@@ -112,6 +112,39 @@ class PersonaLoRABindingTest {
     }
 
     @Test
+    fun `bindAdapterToPersona rejects rebinding an adapter already bound to another persona`() = runBlocking {
+        val repo = newRepo()
+        val service = LoRAService(repo)
+        val outDir = tmp.newFolder()
+        service.trainLoRA(trainRequest("persona-WORK", outDir))
+        val name = service.listAdaptersForPersona("persona-WORK")[0].name
+
+        var denied = false
+        try {
+            service.bindAdapterToPersona(name, "persona-LIFE")
+        } catch (e: IllegalArgumentException) {
+            denied = true
+        }
+        assertTrue("bound adapter must not be silently rebound", denied)
+    }
+
+    @Test
+    fun `register beyond maxAdapters deletes evicted file and clears activation`() = runBlocking {
+        val repo = LoRARepository(tmp.newFolder(), maxAdapters = 1)
+        val service = LoRAService(repo)
+        val outDir = tmp.newFolder()
+        service.trainLoRA(trainRequest("persona-WORK", outDir))
+        val first = service.listAdaptersForPersona("persona-WORK")[0]
+        service.selectAdapterForPersona(first.name, "persona-WORK")
+
+        service.trainLoRA(trainRequest("persona-WORK", outDir))
+
+        assertEquals(1, repo.listAll().size)
+        assertTrue("evicted lora file should be deleted", !File(first.file).exists())
+        assertNull(service.currentAdapterFor("persona-WORK"))
+    }
+
+    @Test
     fun `UserModelManager binds user models to persona`() = runBlocking {
         val dir = tmp.newFolder()
         val manager = UserModelManager(context = null, userImportsDirOverride = dir)
@@ -122,5 +155,9 @@ class PersonaLoRABindingTest {
 
         assertEquals(1, manager.listForPersona("persona-LIFE").size)
         assertTrue(manager.listForPersona("persona-WORK").isEmpty())
+
+        // 2026-12-24:已绑定 LIFE 后不允许静默改绑 WORK
+        assertTrue(!manager.bindToPersona(model.id, "persona-WORK"))
+        assertEquals("persona-LIFE", manager.listForPersona("persona-LIFE")[0].personaId)
     }
 }

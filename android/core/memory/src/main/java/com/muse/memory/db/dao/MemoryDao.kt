@@ -80,8 +80,12 @@ interface MemoryDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(item: MemoryItemEntity)
 
-    @Query("UPDATE memory_items SET value = :value, salience = :salience, transaction_time = :timestamp WHERE persona_id = :personaId AND memory_key = :key")
-    suspend fun update(personaId: String, key: String, value: String, salience: Float, timestamp: Long): Int
+    /**
+     * 2026-12-24:编辑只更新内容与显著度,不改 transaction_time
+     * (保留原入库时间,避免编辑重置 decay 龄期与排序)
+     */
+    @Query("UPDATE memory_items SET value = :value, salience = :salience WHERE persona_id = :personaId AND memory_key = :key")
+    suspend fun update(personaId: String, key: String, value: String, salience: Float): Int
 
     @Query("DELETE FROM memory_items WHERE persona_id = :personaId AND memory_key = :key")
     suspend fun deleteByKey(personaId: String, key: String): Int
@@ -89,6 +93,23 @@ interface MemoryDao {
     @Query("DELETE FROM memory_items WHERE persona_id = :personaId")
     suspend fun deleteAllForPersona(personaId: String): Int
 
+    /**
+     * 2026-12-24:清空人格记忆但保留指定前缀(人格画像 persona:<TYPE>:profile.)
+     */
+    @Query("DELETE FROM memory_items WHERE persona_id = :personaId AND memory_key NOT LIKE :keepPrefix || '%'")
+    suspend fun deleteAllForPersonaExceptPrefix(personaId: String, keepPrefix: String): Int
+
+    /** 2026-12-24:清空全部本地记忆(设置页「清空全部本地记忆」) */
+    @Query("DELETE FROM memory_items")
+    suspend fun deleteAll(): Int
+
     @Query("SELECT COUNT(*) FROM memory_items WHERE persona_id = :personaId")
     suspend fun countByPersona(personaId: String): Int
+
+    /** 记忆 4.1:全库统计(基座 MemoryStats) */
+    @Query("SELECT COUNT(*) FROM memory_items")
+    suspend fun countAll(): Int
+
+    @Query("SELECT AVG(salience) FROM memory_items")
+    suspend fun averageSalience(): Float?
 }

@@ -6,6 +6,16 @@
 
 ## [Unreleased]
 
+### 🛠 Android 本地细节修复(2026-12-24)
+
+云同步按 owner 决定暂不增加，本轮只修本地业务（清单见 `docs/Android-本地细节问题清单-2026-12-24.md`）：
+- 语音/多模态：`FastPathBackend.inferStream` 改用 `resolveVoice` 后的 `req`（不再二次 ASR）；`infer` / `inferStream` 记忆写回使用 ASR 转写文本而非占位符。
+- 记忆基座：`MuseMemoryBackend` 修正 `system:` → `system` 作用域、WORK/LIFE 共享 MASTER 检索、`getStats` 真实统计；system 审计 key 对齐 `tier:type:scope`。
+- 隐私：`MemoryCrypto` PRIVATE 独立密钥缺失时显式失败（不再降级共享 v2 / 回显密文）；`PrivateMemoryKeyProvider` 写入重试 3 次；旧 PRIVATE 零公钥迁移改为删除非法行。
+- 人格：`PersonaMigrationService.erase` 同步删除 Persona 行与私钥文件（`PersonaKeyDeleter` 多绑定），审计 key 防覆盖；记忆管理「清空当前人格」保留人格画像。
+- 模型/记忆边界：LoRA / 用户模型禁止静默改绑已属其他角色的实例，LoRA 超限裁剪删除磁盘文件；编辑记忆不再重置 `transaction_time`；对话记忆 key 加唯一后缀、去重窗口对齐 200。
+- UI：设置页「清空全部本地记忆」二次确认落地（移除 TODO）；聊天输入栏本地表情面板落地（移除 TODO）；修正 `ChatViewModel` 过时注释。
+
 ### 🔧 Sprint 62 — Android 缺口修复包(2026-12-23)
 
 **发布阻塞 A1**:`MUSE_CLOUD_BASE_URL` 改为 `-PmuseCloudBaseUrl` 可覆盖(默认 debug `http://localhost:8443/` / release `https://115.191.42.13/`);版本号支持 `-PmuseVersionCode` / `-PmuseVersionName`(默认 `2` / `0.2.0`)。

@@ -37,7 +37,8 @@ class PersonaMigrationServiceTest {
             val t = firstArg<PersonaType>()
             Persona(id = "persona-${t.name}", type = t, name = t.name, createdAt = 1, updatedAt = 1)
         }
-        service = PersonaMigrationService(memoryRepo, personaRepo)
+        coEvery { personaRepo.delete(any()) } returns Unit
+        service = PersonaMigrationService(memoryRepo, personaRepo, emptySet())
     }
 
     private fun entity(
@@ -128,12 +129,28 @@ class PersonaMigrationServiceTest {
     }
 
     @Test
-    fun `erase clears persona memories and writes audit`() = runTest {
+    fun `erase clears persona memories row and writes audit`() = runTest {
         coEvery { dao.deleteAllForPersona("persona-LIFE") } returns 3
 
         val result = service.erase(PersonaType.LIFE, confirmed = true).getOrThrow()
 
         assertEquals(3, result.deleted)
-        coVerify(exactly = 1) { dao.upsert(match { it.memoryKey.startsWith("system:persona.migration.") }) }
+        coVerify(exactly = 1) { personaRepo.delete("persona-LIFE") }
+        coVerify(exactly = 1) { dao.upsert(match { it.memoryKey.startsWith("system:audit:persona.migration.") }) }
+    }
+
+    @Test
+    fun `erase invokes persona key deleters`() = runTest {
+        var deletedPersonaId: String? = null
+        val svc = PersonaMigrationService(
+            memoryRepo,
+            personaRepo,
+            setOf(PersonaKeyDeleter { id -> deletedPersonaId = id }),
+        )
+        coEvery { dao.deleteAllForPersona("persona-PRIVATE") } returns 2
+
+        svc.erase(PersonaType.PRIVATE, confirmed = true).getOrThrow()
+
+        assertEquals("persona-PRIVATE", deletedPersonaId)
     }
 }

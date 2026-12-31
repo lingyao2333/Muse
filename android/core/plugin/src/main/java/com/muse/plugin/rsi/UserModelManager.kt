@@ -76,20 +76,21 @@ class UserModelManager(
 
     /**
      * 记忆 4.2:把用户导入模型绑定到人格作用域
+     *
+     * 2026-12-24:已绑定其他人格时拒绝改绑(返回 false),防跨人格串用
      */
     suspend fun bindToPersona(modelId: String, personaId: String): Boolean = mutex.withLock {
-        var updated = false
+        val existing = index.models.firstOrNull { it.id == modelId } ?: return@withLock false
+        if (existing.personaId != null && existing.personaId != personaId) {
+            Log.w(TAG, "model $modelId already bound to ${existing.personaId}, reject rebind to $personaId")
+            return@withLock false
+        }
         val newModels = index.models.map {
-            if (it.id == modelId) {
-                updated = true
-                it.copy(personaId = personaId)
-            } else it
+            if (it.id == modelId) it.copy(personaId = personaId) else it
         }
-        if (updated) {
-            index = index.copy(models = newModels)
-            saveIndex()
-        }
-        updated
+        index = index.copy(models = newModels)
+        saveIndex()
+        true
     }
 
     /**

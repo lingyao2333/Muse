@@ -179,6 +179,17 @@ class MemoryFeatureTest {
     }
 
     @Test
+    fun `clearAll with keepProfile preserves persona profile keys`() = runTest {
+        coEvery { dao.deleteAllForPersonaExceptPrefix("persona-MASTER", "persona:MASTER:profile.") } returns 5
+
+        val n = repo.clearAll("persona-MASTER", keepProfile = true)
+
+        assertEquals(5, n)
+        coVerify(exactly = 1) { dao.deleteAllForPersonaExceptPrefix("persona-MASTER", "persona:MASTER:profile.") }
+        coVerify(exactly = 0) { dao.deleteAllForPersona(any()) }
+    }
+
+    @Test
     fun `listForSync excludes PRIVATE and TAINTED memories`() = runTest {
         coEvery { dao.listSyncable("persona-PRIVATE", any()) } returns listOf(
             entity("persona:MASTER:user.city", "上海", personaId = "persona-MASTER"),

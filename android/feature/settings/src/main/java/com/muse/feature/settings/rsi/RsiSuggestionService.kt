@@ -83,7 +83,7 @@ class RsiSuggestionService @Inject constructor(
             // 记忆 4.1:system: 命名空间生产者(接受审计,后续由 prompt 注入消费)
             runCatching {
                 memoryRepository.storeSystem(
-                    key = "system:rsi.accepted.$id",
+                    key = "system:rsi:accepted.$id",
                     value = "RSI 建议已接受: $id",
                     salience = 0.7f,
                     provenance = "rsi",

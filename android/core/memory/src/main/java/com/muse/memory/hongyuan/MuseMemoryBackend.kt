@@ -27,6 +27,8 @@
 package com.muse.memory.hongyuan
 
 import com.muse.memory.repo.MemoryRepository
+import com.muse.memory.repo.MemoryScope
+import com.muse.protocol.PersonaType
 import com.muse.protocol.hongyuan.DeleteResult
 import com.muse.protocol.hongyuan.EvolveResult
 import com.muse.protocol.hongyuan.HongyuanMemoryBackend
@@ -106,22 +108,42 @@ override suspend fun storeEntry(entry: MemoryEntry): StoreResult {
     override suspend fun retrieveByQuery(query: MemoryQuery): List<MemoryEntry> {
         // 2026-12-23(记忆 4.1):改用相关性检索(词重叠 + 有效显著度 + 反投毒/衰减过滤),
         // queryText 为空时退化为有效显著度排序。
-        val personaId = parsePersonaId(query.namespaceFilter ?: "persona:MASTER:")
+        // 2026-12-24 修复:system: 走 system 命名空间;WORK/LIFE 遵循 MemoryScope 共享 MASTER。
+        val namespace = query.namespaceFilter ?: "persona:MASTER:"
         val minSalience = query.minScore.coerceIn(0f, 1f)
         val limit = query.topK.coerceAtLeast(1)
 
-        val items = memoryRepository.searchRelevant(
-            personaIds = listOf(personaId),
-            query = query.queryText,
-            limit = limit,
-            minSalience = minSalience,
-        )
+        val items = if (namespace.startsWith("system:")) {
+            memoryRepository.searchSystem(
+                query = query.queryText,
+                limit = limit,
+                minSalience = minSalience,
+            )
+        } else {
+            memoryRepository.searchRelevant(
+                personaIds = readScope(namespace),
+                query = query.queryText,
+                limit = limit,
+                minSalience = minSalience,
+            )
+        }
 
         return items.mapNotNull { item -> try {
             itemToEntry(item)
         } catch (e: Exception) {
             null  // 单条转换失败不阻塞整批
         } }.take(query.topK)
+    }
+
+    /** namespace → 读取作用域列表(对齐 MemoryScope) */
+    private fun readScope(namespace: String): List<String> {
+        val typeName = namespace.removePrefix("persona:").substringBefore(':')
+        val type = runCatching { PersonaType.valueOf(typeName) }.getOrNull()
+        return if (type != null) {
+            MemoryScope.readPersonaIds(type)
+        } else {
+            listOf(parsePersonaId(namespace))
+        }
     }
 
     override suspend fun getById(entryId: String): MemoryEntry? {
@@ -165,10 +187,10 @@ override suspend fun storeEntry(entry: MemoryEntry): StoreResult {
     }
 
     override suspend fun getStats(): MemoryStats {
-        // GAP-? 鸿元 v45.3+ 暂无 stats C-ABI;短期 Muse 端返回极简统计
-        // 长期:加 MemoryDao.countAll() + namespaceDistribution
+        // 2026-12-24:走 MemoryRepository 真实统计(总数 + 平均显著度)
         return MemoryStats(
-            totalEntries = 0,  // TODO: 走 memoryDao.countAll()
+            totalEntries = memoryRepository.countAll().toLong(),
+            averageImportance = memoryRepository.averageSalience(),
         )
     }
 
@@ -190,6 +212,8 @@ override suspend fun storeEntry(entry: MemoryEntry): StoreResult {
      * 互相读不到对方写入的记忆。现统一以 `Persona.id` 口径为准。
      */
     private fun parsePersonaId(namespace: String): String {
+        // 2026-12-24 修复:system: 命名空间归属 persona_id="system",不再落到 MASTER
+        if (namespace.startsWith("system:")) return MemoryRepository.SYSTEM_PERSONA_ID
         if (!namespace.startsWith("persona:")) return DEFAULT_PERSONA_ID
         val type = namespace.removePrefix("persona:").substringBefore(':', "MASTER")
         return "persona-$type"

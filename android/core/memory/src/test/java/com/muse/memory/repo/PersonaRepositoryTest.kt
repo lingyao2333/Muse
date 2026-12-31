@@ -61,13 +61,13 @@ class PersonaRepositoryTest {
     }
 
     /**
-     * M4.5-C 迁移核心用例:
-     *   - 旧 32B 0 占位 → 清掉(置 null)
+     * M4.5-C 迁移核心用例(2026-12-24 修复):
+     *   - 旧 32B 0 占位 → 删除非法行(由 createPersona 重建真 keypair)
      *   - 真 X25519 公钥 → 保留
      *   - WORK/LIFE(无公钥) → 保留
      */
     @Test
-    fun `migrateAllZeroPublicKeys clears placeholder but keeps real keys`() = runTest {
+    fun `migrateAllZeroPublicKeys removes placeholder row but keeps real keys`() = runTest {
         val placeholder = PersonaEntity(
             id = "persona-PRIVATE",
             type = PersonaType.PRIVATE.name,
@@ -96,16 +96,12 @@ class PersonaRepositoryTest {
             publicKeyX25519 = null,
         )
         coEvery { dao.getAllOnce() } returns listOf(placeholder, realKey, workNoKey)
-        val upsertSlot = slot<PersonaEntity>()
-        coEvery { dao.upsert(capture(upsertSlot)) } returns Unit
 
         repo.migrateAllZeroPublicKeys()
 
-        // 只有 placeholder 被 upsert 清掉
-        coVerify(exactly = 1) { dao.upsert(any()) }
-        val updated = upsertSlot.captured
-        assertEquals("persona-PRIVATE", updated.id)
-        assertNull(updated.publicKeyX25519)  // 占位 → null
+        // 只有非法 placeholder 被删除,不写非法 null 公钥行
+        coVerify(exactly = 1) { dao.deleteById("persona-PRIVATE") }
+        coVerify(exactly = 0) { dao.upsert(any()) }
     }
 
     @Test

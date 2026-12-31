@@ -190,11 +190,13 @@ class MemoryRepository @Inject constructor(
         maxEntries: Int = 200,
     ): String? {
         val value = "$userInput → $assistantOutput"
-        val recent = memoryDao.listByPersona(personaId, 50).map { it.toDomain() }
+        // 2026-12-24:去重窗口与保留上限对齐(200),避免旧重复记忆回流
+        val recent = memoryDao.listByPersona(personaId, 200).map { it.toDomain() }
         if (recent.any { it.value == value }) return null
 
         val prefix = "persona:$personaTypeName:user.message."
-        val key = "$prefix${System.currentTimeMillis()}"
+        // 2026-12-24:毫秒时间戳追加 nanoTime,避免同毫秒两轮对话 key 冲突被 REPLACE 覆盖
+        val key = "$prefix${System.currentTimeMillis()}_${System.nanoTime()}"
         store(
             personaId = personaId,
             key = key,
@@ -277,7 +279,6 @@ class MemoryRepository @Inject constructor(
             key = key,
             value = stored,
             salience = newSalience,
-            timestamp = System.currentTimeMillis(),
         ) > 0
     }
 
@@ -314,8 +315,24 @@ class MemoryRepository @Inject constructor(
 
     /**
      * 清空某人所有记忆(调试 / 重置)
+     *
+     * @param keepProfile 记忆 4.1:true 时保留人格画像 `persona:<TYPE>:profile.*`
      */
-    suspend fun clearAll(personaId: String): Int = memoryDao.deleteAllForPersona(personaId)
+    suspend fun clearAll(personaId: String, keepProfile: Boolean = false): Int =
+        if (keepProfile) {
+            val type = personaId.removePrefix("persona-")
+            memoryDao.deleteAllForPersonaExceptPrefix(personaId, "persona:$type:profile.")
+        } else {
+            memoryDao.deleteAllForPersona(personaId)
+        }
+
+    /** 记忆 4.1:清空全部本地记忆(设置页危险操作,需 UI 二次确认) */
+    suspend fun clearAllMemories(): Int = memoryDao.deleteAll()
+
+    /** 记忆 4.1:全库条目数 / 平均显著度(基座 MemoryStats) */
+    suspend fun countAll(): Int = memoryDao.countAll()
+
+    suspend fun averageSalience(): Float = memoryDao.averageSalience() ?: 0f
 
     // ----- 校验 -----
 

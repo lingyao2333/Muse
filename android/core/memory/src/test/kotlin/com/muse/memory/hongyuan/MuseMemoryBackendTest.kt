@@ -302,10 +302,74 @@ class MuseMemoryBackendTest {
     // ============================================================
 
     @Test
-    fun `getStats returns placeholder with zero total`() = runTest {
+    fun `getStats returns real total and average importance`() = runTest {
+        coEvery { repo.countAll() } returns 12
+        coEvery { repo.averageSalience() } returns 0.65f
+
         val stats = backend.getStats()
-        // 短期:返回 0 total;长期:走 DAO
-        assertEquals(0L, stats.totalEntries)
+
+        assertEquals(12L, stats.totalEntries)
+        assertEquals(0.65f, stats.averageImportance, 0.001f)
+    }
+
+    @Test
+    fun `storeEntry maps system namespace to system persona`() = runTest {
+        val entry = MemoryEntry(
+            id = "sys-1",
+            namespace = "system:audit:rsi.accepted.1",
+            content = "RSI 建议已接受",
+            importance = 0.7f,
+            validTimeMs = 0L,
+            transactionTimeMs = 0L,
+        )
+
+        backend.storeEntry(entry)
+
+        coVerify {
+            repo.store(
+                personaId = "system",
+                key = "system:audit:rsi.accepted.1",
+                value = any(),
+                salience = any(),
+                validTime = any(),
+                provenance = any(),
+                entryUuid = any(),
+                decay = any(),
+                trustStatus = any(),
+                riskScore = any(),
+                linksJson = any(),
+                entitiesJson = any(),
+                reviewedBy = any(),
+                reviewNotes = any(),
+            )
+        }
+    }
+
+    @Test
+    fun `retrieveByQuery honors WORK shared MASTER scope and system namespace`() = runTest {
+        coEvery { repo.searchRelevant(any(), any(), any(), any(), any(), any()) } returns emptyList()
+        coEvery { repo.searchSystem(any(), any(), any(), any(), any()) } returns emptyList()
+
+        backend.retrieveByQuery(
+            MemoryQuery(namespaceFilter = "persona:WORK:", queryText = "周报", topK = 3, minScore = 0.2f),
+        )
+        coVerify {
+            repo.searchRelevant(
+                personaIds = listOf("persona-WORK", "persona-MASTER"),
+                query = "周报",
+                limit = 3,
+                minSalience = 0.2f,
+                now = any(),
+                maxCandidates = any(),
+            )
+        }
+
+        backend.retrieveByQuery(
+            MemoryQuery(namespaceFilter = "system:", queryText = "RSI", topK = 3, minScore = 0.2f),
+        )
+        coVerify {
+            repo.searchSystem(query = "RSI", limit = 3, minSalience = 0.2f, now = any(), maxCandidates = any())
+        }
     }
 
     // ============================================================

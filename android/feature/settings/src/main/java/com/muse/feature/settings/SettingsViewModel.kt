@@ -138,6 +138,21 @@ class SettingsViewModel @Inject constructor(
         data class BioUnavailable(val capability: BiometricGate.Capability) : Event
         data class SetModeFailed(val message: String) : Event
         data class RsiTriggered(val ok: Boolean, val status: String) : Event
+        /** 2026-12-24:清空全部本地记忆结果 */
+        data class MemoriesCleared(val count: Int) : Event
+        data class ClearFailed(val message: String) : Event
+    }
+
+    /**
+     * 2026-12-24:清空全部本地记忆(所有人格 + system,含人格画像)
+     * 调用方必须先经过 UI 二次确认
+     */
+    fun clearAllMemories() {
+        viewModelScope.launch {
+            runCatching { memoryRepository.clearAllMemories() }
+                .onSuccess { n -> _events.tryEmit(Event.MemoriesCleared(n)) }
+                .onFailure { e -> _events.tryEmit(Event.ClearFailed(e.message ?: "unknown")) }
+        }
     }
 
     init {
