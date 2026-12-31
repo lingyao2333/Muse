@@ -1,29 +1,37 @@
 # Muse 测试指南(模拟器 + 真机)
 
-> 更新日期:2026-10-13。适用对象:对 Muse(灵犀)做功能验证、自动化测试与发布前回归的开发/测试人员。
-> 基线:分支 `feat/edge-multimodal-capture`(含 Sprint 61 端侧多模态采集层)。
+> 更新日期:2026-12-31。适用对象:对 Muse(灵犀)做功能验证、自动化测试与发布前回归的开发/测试人员。
+> 基线:`main` @ `46a88ff`(Sprint 62 + 12-24 本地细节修复包)。
 > 配套:[RELEASE-CHECKLIST.md](RELEASE-CHECKLIST.md)(发版保留项与回归清单)、
 > [MULTIMODAL-TESTING.md](MULTIMODAL-TESTING.md)(图片/语音专项)、
 > [Hongyuan-CABI-gaps.md](Hongyuan-CABI-gaps.md)(基座联调契约)。
 
-**当前测试基线(2026-10-13 实测)**:
+**当前测试基线(2026-12-31 实测)**:
 
 | 套件 | 用例数 | 耗时 | 依赖 |
 |---|---|---|---|
-| instrumented 合计 | **109**(105 执行 + 4 跳过) | ~4 分钟(模拟器) | 设备 + GGUF fixture |
+| instrumented 合计 | **121**(117 执行 + 4 跳过) | ~1h10m(模拟器,含记忆效用评测 25min) | 设备 + GGUF fixture |
 | ├ `:core:hongyuan` | 38 | ~30s | 无 |
 | ├ `:example-plugin` | 35 | ~1min | 无 |
-| ├ `:core:plugin` | 15 | ~30s | 无 |
-| ├ `:core:llama` | 8 | ~2.5min | **GGUF + 投影器** |
-| ├ `:app` | 6 | ~30s | 无 |
-| ├ `:core:local` | 4 | ~1min | **GGUF + 投影器 + 语音样本** |
+| ├ `:core:plugin` | 15(4 跳过) | ~30s | 无 |
+| ├ `:app` | 14 | ~1min | 无 |
+| ├ `:core:llama` | 8 | ~4min | **GGUF + 投影器** |
+| ├ `:core:local` | 5 | ~1min | **GGUF + 投影器 + 语音样本** |
+| ├ `:core:inference` | 3 | ~25min | **GGUF** |
 | └ `:core:memory` | 3 | ~20s | 无 |
-| JVM 单测合计 | **516**(62 个文件;440 执行 + 76 跳过) | ~2min | example-plugin 需先出双 ABI .so |
+| JVM 单测合计 | **575**(72 个结果文件;499 执行 + 76 跳过) | ~2min | example-plugin 需先出双 ABI .so |
 
 > 跳过的 76 个是环境门禁,不是失败:`:core:hongyuan` 的 JNA 用例(54)需要 native .so、
 > `:feature:sync` 的 Keystore 用例(22)需要 Android,二者在纯 JVM 上必然跳过。
 > instrumented 另有 4 个 `Ed25519AndroidTest` 跳过 —— 该 emulator 镜像不含 Ed25519 JCA
 > provider,用例用 `Assume` 跳过而非失败。**统计时按"执行/跳过"分开数,别把跳过算进全绿。**
+> 2026-12-31 实测补充:
+> - fixture 必须是真实文件:`/data/local/tmp/chat.gguf` 若是指向 `llm/` 的符号链接,app 进程
+>   `File.isFile` 判为 false(`:core:llama` 6 用例报 "no .gguf");用真实文件或把模型 `mv` 到该路径。
+> - 无测试源码的 `:feature:persona` / `:feature:settings` 空测试包在 headless 模拟器(`-no-window`)上
+>   会卡住 instrumentation 进程(0 用例),需 `am force-stop` 跳过;其余模块不受影响。
+> - `MuseAsrInstrumentedTest` / `*BatteryInstrumentedTest` 缺对应 fixture 时用例内部自跳过并仍计为通过,
+>   汇报时要注明未真正执行;`/data/local/tmp/llm/` 为空时电池/效用基准自动跳过。
 
 > 注意:**不能只看 `:core:llama`/`:core:local` 绿就说端侧没问题**,这两套依赖 fixture,
 > fixture 缺失时会报"缺少 fixture"而不是"用例通过"。

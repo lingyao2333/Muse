@@ -15,6 +15,7 @@
 - 人格：`PersonaMigrationService.erase` 同步删除 Persona 行与私钥文件（`PersonaKeyDeleter` 多绑定），审计 key 防覆盖；记忆管理「清空当前人格」保留人格画像。
 - 模型/记忆边界：LoRA / 用户模型禁止静默改绑已属其他角色的实例，LoRA 超限裁剪删除磁盘文件；编辑记忆不再重置 `transaction_time`；对话记忆 key 加唯一后缀、去重窗口对齐 200。
 - UI：设置页「清空全部本地记忆」二次确认落地（移除 TODO）；聊天输入栏本地表情面板落地（移除 TODO）；修正 `ChatViewModel` 过时注释。
+- 验证（提交 `46a88ff`，2026-12-31 补跑）：全量 JVM **575 / 0 失败 / 76 跳过**；全量 instrumented **121 / 0 失败 / 4 跳过**（模拟器 `muse_test_34`）；`:app:assembleDebug` 通过。
 
 ### 🔧 Sprint 62 — Android 缺口修复包(2026-12-23)
 

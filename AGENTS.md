@@ -2,11 +2,13 @@
 
 灵犀（Muse）— 个人智慧伴侣：培育专属于你的"人格"，数据 100% 本地，**三端纯原生**（Android / iOS / HarmonyOS）协同，端侧推理（**2026-10 定版 = Qwen3.5-0.8B Q4_K_M + 视觉投影器**，~508 MiB，来源 `unsloth/Qwen3.5-0.8B-GGUF`；TinyLlama-1.1B 仅作极低端兜底）。
 
-> **2026-12-23 现状速览（Sprint 62 缺口修复包，详见 `CHANGELOG.md §Sprint 62` 与 `docs/Android-剩余缺口清单-2026-12-22.md`）**
-> - 分支 `feat/edge-multimodal-capture`，基座 AAR `v45.33.0`（81 C-ABI exports，sha256 `054983b6…`）；Android 20 module（12 core + 7 feature + app），minSdk 33 / compileSdk 35 / JDK 17。
+> **2026-12-31 现状速览（Sprint 62 + 12-24 本地细节修复包，详见 `CHANGELOG.md` 与 `docs/Android-本地细节问题清单-2026-12-24.md`）**
+> - 分支 `main` @ `46a88ff`（已推送 origin），基座 AAR `v45.33.0`（81 C-ABI exports，sha256 `054983b6…`）；Android 20 module（11 core + example-plugin + 7 feature + app），minSdk 33 / compileSdk 35 / JDK 17。
 > - 云端推理：Sprint 55 MuseCloud 透明代理已退役；Sprint 57 起为**基座直连 BYO**（用户自填 BaseURL / API Key / 模型名，key 经 Keystore AES-256-GCM 仅存本机；`GET {baseURL}/models` 拉模型列表 + 测试连接）；PRIVATE / 断网强制本地。
 > - 2026-12-23 修复：A1 云端地址/版本号可配置、B1 插件 ed25519 公钥 pin、B4 RSI 建议审阅屏、B5 `InferenceRouter.decide` 接基座 `DualModelDecide`、B2 联系人按 owner 决定保持手动模式；记忆 4.1/4.2 完成（相关性检索/写入提炼/管理 UI、主子人格共享/人格画像/PRIVATE 独立密钥/同步 producer 与 PRIVATE 过滤/`system:` 命名空间/人格迁移/LoRA 按人格绑定）。
-> - 验证基线：全量 JVM 单测 + `:app:assembleDebug` 绿；模拟器 `muse_test_34` 上记忆 UI 等 instrumented 用例通过（历史基线 516 JVM + 109 instrumented，详见 `docs/TESTING-GUIDE.md`）。
+> - 2026-12-24 修复（`46a88ff`，L-01~L-13）：语音流式复用 `resolveVoice` 结果 + 记忆写回转写文本、记忆基座 `system` 作用域/主子共享检索/`getStats`、PRIVATE 独立密钥缺失显式失败、人格 `erase` 删 Persona 行与私钥、清空保留人格画像、LoRA 禁止静默改绑、清空全部记忆二次确认、本地表情面板。
+> - 云同步按 owner 2026-12-24 决定暂不增加（C-01~C-06 已知缺陷保留）；其余暂缓项见 `docs/Android-本地细节问题清单-2026-12-24.md §4`。
+> - 验证基线（2026-12-31 实测）：JVM 单测 **575 / 0 失败 / 76 跳过**；instrumented **121 / 0 失败 / 4 跳过**（模拟器 `muse_test_34`）；`:app:assembleDebug` 通过（详见 `docs/TESTING-GUIDE.md`）。
 > - 本文件下方"截至 2026-09-23 Sprint 42"的历史盘点仅作沿革参考，现状以本速览与 CHANGELOG 为准。
 
 > **2026-09-07 文档重整**:本文件已根据实际状态重写——所有"待填""TBD"占位替换为指向外部仓产物或下轮 PR 的位置;Open decisions 列表收窄为剩余未拍板项。
